@@ -127,7 +127,7 @@ Commit `3780669` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Phase 1, slice 3: Attendance, enquiries, reminders, dashboard, import
 
-Commit: pending (recorded in the follow-up commit) on `phase-1-front-desk`.
+Commit `9700c93` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 - **Attendance:**
   - Check-in by member code (any case) or mobile number. USB barcode/QR scanners work, since
