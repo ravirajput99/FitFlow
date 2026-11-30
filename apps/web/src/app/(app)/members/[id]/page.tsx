@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { PERMISSIONS, type MemberDto } from '@fitflow/shared';
 import { Button } from '@fitflow/ui';
 import { MemberForm } from '@/components/member-form';
+import { MembershipsCard } from '@/components/memberships-card';
 import { api, apiJson } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
 import { useCan } from '@/lib/use-me';
@@ -76,6 +77,8 @@ export default function MemberPage() {
           Changes saved.
         </p>
       )}
+
+      {can(PERMISSIONS.MEMBERSHIPS_READ) && <MembershipsCard memberId={id} />}
 
       {canEdit ? (
         <MemberForm

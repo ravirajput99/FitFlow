@@ -13,7 +13,7 @@ next-env.d.ts
 !.env.example
 
 # local embedded postgres data
-.pgdata/
+.pgdata*/
 
 # logs / OS
 *.log

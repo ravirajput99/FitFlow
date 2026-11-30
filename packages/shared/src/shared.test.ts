@@ -2,6 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PERMISSIONS,
+  addDays,
+  daysBetween,
+  formatINR,
+  gymSettingsUpdateSchema,
+  membershipDisplayStatus,
+  paiseToRupees,
+  planCreateSchema,
+  planUpdateSchema,
+  rupeesSchema,
+  taxPaise,
+  todayIn,
   PERMISSIONS,
   SYSTEM_ROLES,
   memberCreateSchema,
@@ -62,4 +73,61 @@ test('system roles only use known permissions; owner has all of them', () => {
   }
   assert.deepEqual(SYSTEM_ROLES.OWNER.permissions, ALL_PERMISSIONS);
   assert.ok(!SYSTEM_ROLES.RECEPTIONIST.permissions.includes(PERMISSIONS.MEMBERS_DELETE));
+});
+
+// ---- Phase 1: dates, money, plans, memberships, gym settings ----
+
+test('date-only helpers step across month and leap-year boundaries', () => {
+  assert.equal(addDays('2028-02-28', 1), '2028-02-29');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2026-03-01', -1), '2026-02-28');
+  assert.equal(daysBetween('2026-11-01', '2026-12-01'), 30);
+  // 20:00 UTC on 31 Dec is already 1 Jan in India.
+  assert.equal(todayIn('Asia/Kolkata', new Date('2026-12-31T20:00:00Z')), '2027-01-01');
+});
+
+test('rupees input becomes integer paise', () => {
+  assert.equal(rupeesSchema.parse('1500'), 150000);
+  assert.equal(rupeesSchema.parse('₹1,500.5'), 150050);
+  assert.equal(rupeesSchema.parse(0), 0);
+  assert.equal(rupeesSchema.safeParse('15.555').success, false);
+  assert.equal(rupeesSchema.safeParse('-5').success, false);
+  assert.equal(rupeesSchema.safeParse('99999999').success, false); // above ₹10 lakh
+  assert.equal(paiseToRupees(150050), '1500.50');
+  assert.equal(paiseToRupees(150000), '1500');
+  assert.equal(taxPaise(150000, 1800), 27000);
+  assert.match(formatINR(150000), /1,500/);
+});
+
+test('plan PATCH does not re-apply create defaults', () => {
+  assert.deepEqual(planUpdateSchema.parse({ name: 'Gold' }), { name: 'Gold' });
+  const created = planCreateSchema.parse({ name: 'Gold', durationDays: '30', pricePaise: 100 });
+  assert.equal(created.taxRateBps, 1800);
+  assert.equal(created.sacCode, '999723');
+  assert.equal(
+    planCreateSchema.safeParse({ name: 'X', durationDays: 30, pricePaise: 1, taxRateBps: 1700 })
+      .success,
+    false,
+  );
+});
+
+test('membership display status follows the dates', () => {
+  const m = { status: 'ACTIVE' as const, startDate: '2026-11-10', endDate: '2026-12-09' };
+  assert.equal(membershipDisplayStatus(m, '2026-11-09'), 'UPCOMING');
+  assert.equal(membershipDisplayStatus(m, '2026-11-10'), 'ACTIVE');
+  assert.equal(membershipDisplayStatus(m, '2026-12-09'), 'ACTIVE');
+  assert.equal(membershipDisplayStatus(m, '2026-12-10'), 'EXPIRED');
+  assert.equal(membershipDisplayStatus({ ...m, status: 'FROZEN' }, '2026-11-20'), 'FROZEN');
+});
+
+test('gym settings validate GSTIN against the state code', () => {
+  const ok = gymSettingsUpdateSchema.safeParse({ gstStateCode: '27', gstin: '27abcde1234f1z5' });
+  assert.equal(ok.success, true);
+  assert.equal(ok.success && ok.data.gstin, '27ABCDE1234F1Z5');
+  assert.equal(
+    gymSettingsUpdateSchema.safeParse({ gstStateCode: '29', gstin: '27ABCDE1234F1Z5' }).success,
+    false,
+  );
+  // Blank clears the value on PATCH.
+  assert.deepEqual(gymSettingsUpdateSchema.parse({ gstin: '' }), { gstin: null });
 });

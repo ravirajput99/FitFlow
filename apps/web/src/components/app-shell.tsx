@@ -33,12 +33,12 @@ interface NavItem {
 const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/members', label: 'Members', icon: Users, permission: PERMISSIONS.MEMBERS_READ },
-  { href: '/plans', label: 'Plans & renewals', icon: Ticket, soon: true },
+  { href: '/plans', label: 'Plans', icon: Ticket, permission: PERMISSIONS.PLANS_READ },
   { href: '/billing', label: 'Billing', icon: CreditCard, soon: true },
   { href: '/attendance', label: 'Attendance', icon: CalendarCheck, soon: true },
   { href: '/enquiries', label: 'Enquiries', icon: MessageSquare, soon: true },
   { href: '/reports', label: 'Reports', icon: BarChart3, soon: true },
-  { href: '/settings', label: 'Settings', icon: Settings, soon: true },
+  { href: '/settings', label: 'Settings', icon: Settings, permission: PERMISSIONS.SETTINGS_MANAGE },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

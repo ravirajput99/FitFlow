@@ -11,6 +11,8 @@ export interface RequestContext {
   roleKey?: string | null;
   permissions?: Permission[];
   isSuperAdmin?: boolean;
+  /** Per-request cache: today's date (YYYY-MM-DD) in the gym's time zone. */
+  gymToday?: string;
   /** Per-request cache for the tenant-scoped Prisma client. */
   tenantClient?: unknown;
 }

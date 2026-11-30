@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { forTenant, tenantTransaction, type Prisma, type TenantClient } from '@fitflow/db';
+import { todayIn } from '@fitflow/shared';
 import { currentContext } from '../common/request-context';
 import { PrismaService } from './prisma.service';
 
@@ -24,6 +25,20 @@ export class TenantDbService {
     const gymId = this.gymId;
     ctx.tenantClient ??= forTenant(this.prisma, gymId);
     return ctx.tenantClient as TenantClient;
+  }
+
+  /** Today's date ("YYYY-MM-DD") in the gym's time zone, cached for the request. */
+  async today(): Promise<string> {
+    const ctx = currentContext();
+    if (!ctx.gymToday) {
+      // Gym is the tenant itself (no RLS), so the raw client is fine for this one lookup.
+      const gym = await this.prisma.gym.findUniqueOrThrow({
+        where: { id: this.gymId },
+        select: { timezone: true },
+      });
+      ctx.gymToday = todayIn(gym.timezone);
+    }
+    return ctx.gymToday;
   }
 
   /**

@@ -5,8 +5,11 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { env } from './config/env';
+import { GymModule } from './gym/gym.module';
 import { HealthController } from './health/health.controller';
 import { MembersModule } from './members/members.module';
+import { MembershipsModule } from './memberships/memberships.module';
+import { PlansModule } from './plans/plans.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -16,6 +19,9 @@ import { PrismaModule } from './prisma/prisma.module';
     AuditModule,
     AuthModule,
     MembersModule,
+    GymModule,
+    PlansModule,
+    MembershipsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaExceptionFilter }],

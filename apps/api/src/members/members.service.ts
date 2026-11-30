@@ -1,14 +1,16 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@fitflow/db';
-import type {
-  MemberCreate,
-  MemberDto,
-  MemberListQuery,
-  MemberUpdate,
-  Paginated,
+import {
+  fromDateOnly,
+  type MemberCreate,
+  type MemberDto,
+  type MemberListQuery,
+  type MemberUpdate,
+  type Paginated,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { WITH_PLAN_NAME, pickCurrentMembership } from '../memberships/membership.mapper';
 import { toMemberDto } from './member.mapper';
 
 /**
@@ -38,16 +40,49 @@ export class MembersService {
       ];
     }
 
+    const todayIso = await this.db.today();
+    const today = fromDateOnly(todayIso);
     const [items, total] = await Promise.all([
       this.db.client.member.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
+        // Memberships never overlap, so the latest one that has started is either running
+        // (or frozen) today, or the most recent past one.
+        include: {
+          memberships: {
+            where: { status: { not: 'CANCELLED' }, startDate: { lte: today } },
+            orderBy: { startDate: 'desc' },
+            take: 1,
+            include: WITH_PLAN_NAME,
+          },
+        },
       }),
       this.db.client.member.count({ where }),
     ]);
-    return { items: items.map(toMemberDto), page: query.page, pageSize: query.pageSize, total };
+    // Renewals sold in advance, for members with nothing running today (one query per page).
+    const upcoming = await this.db.client.membership.findMany({
+      where: {
+        memberId: { in: items.map((m) => m.id) },
+        status: { not: 'CANCELLED' },
+        startDate: { gt: today },
+      },
+      orderBy: { startDate: 'asc' },
+      include: WITH_PLAN_NAME,
+    });
+    return {
+      items: items.map((m) => ({
+        ...toMemberDto(m),
+        currentMembership: pickCurrentMembership(
+          [...m.memberships, ...upcoming.filter((u) => u.memberId === m.id)],
+          todayIso,
+        ),
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
   }
 
   async get(id: string): Promise<MemberDto> {

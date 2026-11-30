@@ -1,0 +1,262 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@fitflow/db';
+import {
+  addDays,
+  daysBetween,
+  fromDateOnly,
+  membershipDisplayStatus,
+  toDateOnly,
+  type MembershipCancel,
+  type MembershipCreate,
+  type MembershipDto,
+  type MembershipFreeze,
+  type MembershipListQuery,
+  type Paginated,
+} from '@fitflow/shared';
+import { AuditService } from '../audit/audit.service';
+import { fieldError } from '../common/zod';
+import { TenantDbService } from '../prisma/tenant-db.service';
+import { WITH_PLAN_NAME, toMembershipDto, type MembershipWithPlan } from './membership.mapper';
+
+/** Start dates may be back- or forward-dated by up to a year (late entry, advance sale). */
+const MAX_START_OFFSET_DAYS = 366;
+
+/**
+ * Selling, renewing, freezing and cancelling memberships.
+ *
+ * Every write locks the member's row first, so two staff working on the same member at
+ * once cannot create overlapping memberships or shift dates on top of each other.
+ * Dates are inclusive "YYYY-MM-DD" values in the gym's time zone.
+ */
+@Injectable()
+export class MembershipsService {
+  constructor(
+    private readonly db: TenantDbService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(query: MembershipListQuery): Promise<Paginated<MembershipDto>> {
+    const today = await this.db.today();
+    const where: Prisma.MembershipWhereInput = query.memberId ? { memberId: query.memberId } : {};
+    const [rows, total] = await Promise.all([
+      this.db.client.membership.findMany({
+        where,
+        include: WITH_PLAN_NAME,
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.db.client.membership.count({ where }),
+    ]);
+    return {
+      items: rows.map((m) => toMembershipDto(m, today)),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
+  }
+
+  async get(id: string): Promise<MembershipDto> {
+    const today = await this.db.today();
+    const m = await this.db.client.membership.findFirst({ where: { id }, include: WITH_PLAN_NAME });
+    if (!m) throw new NotFoundException('Membership not found');
+    return toMembershipDto(m, today);
+  }
+
+  /** Sells a plan. Without a start date it continues after the member's current membership. */
+  async create(input: MembershipCreate): Promise<MembershipDto> {
+    const gymId = this.db.gymId;
+    const today = await this.db.today();
+
+    const created = await this.db.transaction(async (tx) => {
+      // Both IDs come from the client: check they belong to this gym (FK checks skip RLS).
+      const member = await tx.member.findFirst({
+        where: { id: input.memberId, gymId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!member) throw fieldError('memberId', 'Member not found');
+      await lockMember(tx, member.id);
+
+      const plan = await tx.plan.findFirst({ where: { id: input.planId, gymId } });
+      if (!plan) throw fieldError('planId', 'Plan not found');
+      if (!plan.isActive) throw fieldError('planId', 'This plan is no longer sold');
+      if (input.discountPaise > plan.pricePaise) {
+        throw fieldError('discountPaise', 'Discount cannot be more than the plan price');
+      }
+
+      const history = await tx.membership.findMany({
+        where: { gymId, memberId: member.id },
+        orderBy: { endDate: 'desc' },
+      });
+      const live = history.filter((m) => m.status !== 'CANCELLED');
+
+      // Renewal: continue the day after the latest membership, unless it has already lapsed.
+      const latestEnd = live[0] ? toDateOnly(live[0].endDate) : null;
+      const startDate =
+        input.startDate ?? (latestEnd && latestEnd >= today ? addDays(latestEnd, 1) : today);
+      if (Math.abs(daysBetween(today, startDate)) > MAX_START_OFFSET_DAYS) {
+        throw fieldError('startDate', 'Start date must be within a year of today');
+      }
+      const endDate = addDays(startDate, plan.durationDays - 1);
+
+      const clash = live.find(
+        (m) => toDateOnly(m.startDate) <= endDate && toDateOnly(m.endDate) >= startDate,
+      );
+      if (clash) {
+        throw fieldError(
+          'startDate',
+          `Overlaps the membership from ${toDateOnly(clash.startDate)} to ${toDateOnly(clash.endDate)}`,
+        );
+      }
+
+      const membership = await tx.membership.create({
+        data: {
+          gymId,
+          memberId: member.id,
+          planId: plan.id,
+          startDate: fromDateOnly(startDate),
+          endDate: fromDateOnly(endDate),
+          // Copied from the plan so later price changes don't rewrite history.
+          pricePaise: plan.pricePaise,
+          discountPaise: input.discountPaise,
+          joiningFeePaise: history.length === 0 ? plan.joiningFeePaise : 0,
+          notes: input.notes,
+        },
+        include: WITH_PLAN_NAME,
+      });
+      await this.audit.record(
+        { action: 'create', entity: 'Membership', entityId: membership.id, after: membership },
+        tx,
+      );
+      return membership;
+    });
+    return toMembershipDto(created, today);
+  }
+
+  /** Pauses a running membership from `fromDate` (default today). */
+  async freeze(id: string, input: MembershipFreeze): Promise<MembershipDto> {
+    return this.change(id, 'freeze', async (tx, m, today) => {
+      const startDate = toDateOnly(m.startDate);
+      const status = membershipDisplayStatus(
+        { status: m.status, startDate, endDate: toDateOnly(m.endDate) },
+        today,
+      );
+      if (status !== 'ACTIVE')
+        throw new ConflictException('Only a running membership can be frozen');
+      const from = input.fromDate ?? today;
+      if (from > today) throw fieldError('fromDate', 'A freeze cannot start in the future');
+      if (from < startDate) {
+        throw fieldError('fromDate', 'A freeze cannot start before the membership does');
+      }
+      // Days before the last resume were already added to the end date by that freeze.
+      const resumedOn = m.resumedOn ? toDateOnly(m.resumedOn) : null;
+      if (resumedOn && from < resumedOn) {
+        throw fieldError('fromDate', `Overlaps an earlier freeze; start on ${resumedOn} or later`);
+      }
+      return tx.membership.update({
+        where: { id: m.id, gymId: m.gymId },
+        data: { status: 'FROZEN', frozenFrom: fromDateOnly(from) },
+        include: WITH_PLAN_NAME,
+      });
+    });
+  }
+
+  /**
+   * Resumes a frozen membership. The end date moves out by the days spent frozen, and any
+   * renewals already sold after it move by the same amount so they still follow on.
+   */
+  async unfreeze(id: string): Promise<MembershipDto> {
+    return this.change(id, 'unfreeze', async (tx, m, today) => {
+      if (m.status !== 'FROZEN' || !m.frozenFrom) {
+        throw new ConflictException('This membership is not frozen');
+      }
+      const days = Math.max(0, daysBetween(toDateOnly(m.frozenFrom), today));
+      if (days > 0) {
+        const later = await tx.membership.findMany({
+          where: {
+            gymId: m.gymId,
+            memberId: m.memberId,
+            status: { not: 'CANCELLED' },
+            startDate: { gt: m.endDate },
+          },
+        });
+        for (const l of later) {
+          await tx.membership.update({
+            where: { id: l.id, gymId: m.gymId },
+            data: {
+              startDate: fromDateOnly(addDays(toDateOnly(l.startDate), days)),
+              endDate: fromDateOnly(addDays(toDateOnly(l.endDate), days)),
+            },
+          });
+        }
+      }
+      return tx.membership.update({
+        where: { id: m.id, gymId: m.gymId },
+        data: {
+          status: 'ACTIVE',
+          frozenFrom: null,
+          resumedOn: fromDateOnly(today),
+          frozenDays: { increment: days },
+          endDate: fromDateOnly(addDays(toDateOnly(m.endDate), days)),
+        },
+        include: WITH_PLAN_NAME,
+      });
+    });
+  }
+
+  /** Cancels a membership. Refunds are handled by billing. */
+  async cancel(id: string, input: MembershipCancel): Promise<MembershipDto> {
+    return this.change(id, 'cancel', async (tx, m) => {
+      if (m.status === 'CANCELLED') throw new ConflictException('Already cancelled');
+      return tx.membership.update({
+        where: { id: m.id, gymId: m.gymId },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancelReason: input.reason,
+          frozenFrom: null,
+        },
+        include: WITH_PLAN_NAME,
+      });
+    });
+  }
+
+  /** Loads + locks a membership, applies `fn`, audits the change, returns the DTO. */
+  private async change(
+    id: string,
+    action: string,
+    fn: (
+      tx: Prisma.TransactionClient,
+      m: MembershipWithPlan,
+      today: string,
+    ) => Promise<MembershipWithPlan>,
+  ): Promise<MembershipDto> {
+    const gymId = this.db.gymId;
+    const today = await this.db.today();
+    const after = await this.db.transaction(async (tx) => {
+      const found = await tx.membership.findFirst({
+        where: { id, gymId },
+        select: { memberId: true },
+      });
+      if (!found) throw new NotFoundException('Membership not found');
+      await lockMember(tx, found.memberId);
+      // Re-read after taking the lock: another request may have just changed it.
+      const before = await tx.membership.findFirstOrThrow({
+        where: { id, gymId },
+        include: WITH_PLAN_NAME,
+      });
+      const updated = await fn(tx, before, today);
+      await this.audit.record(
+        { action, entity: 'Membership', entityId: id, before, after: updated },
+        tx,
+      );
+      return updated;
+    });
+    return toMembershipDto(after, today);
+  }
+}
+
+/** Row lock on the member: serialises membership changes for one member. */
+async function lockMember(tx: Prisma.TransactionClient, memberId: string) {
+  await tx.$executeRaw`SELECT 1 FROM "Member" WHERE "id" = ${memberId} FOR UPDATE`;
+}

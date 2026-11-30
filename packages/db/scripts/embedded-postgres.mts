@@ -22,6 +22,9 @@ const pg = new EmbeddedPostgres({
   password: 'postgres',
   port,
   persistent: true,
+  // UTF-8 regardless of the OS locale: on Windows the default would be WIN1252, which
+  // cannot store Indian-language names or the ₹ sign.
+  initdbFlags: ['--encoding=UTF8'],
   onLog: () => {},
 });
 

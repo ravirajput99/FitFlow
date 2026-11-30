@@ -8,6 +8,7 @@ export interface ProvisionGymInput {
   city?: string;
   state?: string;
   gstStateCode?: string;
+  openingHours?: string;
   branchName?: string;
   owner: {
     name: string;
@@ -34,6 +35,7 @@ export function provisionGym(
         city: input.city,
         state: input.state,
         gstStateCode: input.gstStateCode,
+        openingHours: input.openingHours,
       },
     });
 

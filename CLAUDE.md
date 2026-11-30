@@ -11,7 +11,8 @@ members, plans and renewals, GST billing, attendance, enquiries, trainers and st
 gym's data is isolated from every other gym's. India-first: INR in paise, GST, Razorpay/UPI,
 WhatsApp + SMS (MSG91), +91 mobile numbers.
 
-**Status:** Phase 0 (foundation) is done. Phase 1 (front desk) is next. See PLAN.md.
+**Status:** Phase 0 (foundation) is done. Phase 1 (front desk) is in progress: settings,
+branches, plans and memberships are built; billing is next. See PLAN.md.
 
 ## Stack (pinned versions, do not bump majors casually)
 
@@ -64,30 +65,36 @@ apps/api/src/                    NestJS API (all routes under /v1, except /healt
   app.module.ts                  module wiring, global throttler config, Prisma error filter
   config/env.ts                  Zod-validated env; production safety checks live here
   common/request-context.ts      AsyncLocalStorage per request: userId, gymId, permissions, ip
-  common/zod.ts                  ZodPipe (validate with shared schemas) + Swagger helpers
+  common/zod.ts                  ZodPipe (validate with shared schemas), Swagger helpers, fieldError() for DB-backed field errors
   common/throttler.guard.ts      global rate limit: per user when logged in, else per IP
   common/prisma-exception.filter.ts  P2002→409, P2025→404, P2003→400, tenant violation→403
   prisma/prisma.service.ts       raw PrismaClient + `.system` (RLS-bypass) client
-  prisma/tenant-db.service.ts    `db.client` (gym-scoped) and `db.transaction()` for the current request
+  prisma/tenant-db.service.ts    `db.client` (gym-scoped), `db.transaction()`, `db.today()` (date in the gym time zone)
   auth/                          login, OTP, refresh, logout, me; JWT + permission guards; decorators
   audit/audit.service.ts         `audit.record({...}, tx?)`: who changed what
   members/                       REFERENCE MODULE: copy this for every new gym-scoped feature
+  gym/                           GET/PATCH /gym (profile, GST, invoice prefix), /branches
+  plans/                         plan CRUD (deactivate, never delete)
+  memberships/                   sell/renew, freeze/unfreeze, cancel; member row lock; derived status
   health/                        GET /health (DB ping)
-apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security
+apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk
 apps/web/src/
   middleware.ts                  redirects to /login when there is no session cookie
   app/login/page.tsx             staff login
-  app/(app)/                     signed-in area: layout (AppShell), dashboard, members list/new/[id]
+  app/(app)/                     signed-in area: dashboard, members list/new/[id], plans list/new/[id], settings
   app/api/auth/{login,logout}    BFF: sets/clears httpOnly cookies ff_at / ff_rt
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
   lib/api-client.ts              browser fetch wrapper (`api()`, `ApiError` with field issues)
   lib/use-me.ts                  `useMe()` current user, `useCan(permission)` for UI gating
+  lib/form-errors.ts             `applyServerErrors()`: API field issues → react-hook-form errors
   components/app-shell.tsx       sidebar nav ("soon" items = future modules)
   components/member-form.tsx     RHF + Zod form pattern (server field errors mapped back)
+  components/plan-form.tsx       money form pattern: rupees in the form, paise to the API (`rupeesSchema`)
+  components/memberships-card.tsx  member page: history, sell/renew with GST preview, freeze/cancel
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
-  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout
+  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on
   prisma/seed.ts                 idempotent demo data
   src/tenancy.ts                 forTenant / tenantTransaction / asSystem / systemTransaction, TENANT_MODELS
   src/provision.ts               provisionGym(): gym + system roles + main branch + owner
@@ -96,7 +103,9 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   permissions.ts                 PERMISSIONS catalog (e.g. members.read)
   roles.ts                       SYSTEM_ROLES: OWNER, MANAGER, RECEPTIONIST, TRAINER, MEMBER
   phone.ts                       normalizeIndianMobile → +91XXXXXXXXXX
-  schemas/{common,auth,member}.ts  Zod schemas + DTO types (single source of validation)
+  dates.ts                       date-only helpers: todayIn(tz), addDays, daysBetween, to/fromDateOnly
+  money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
+  schemas/{common,auth,member,gym,plan,membership}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
 infra/                           docker-compose (dev only), postgres/init.sql (creates non-superuser role)
@@ -161,7 +170,10 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 - Phones: store E.164 `+91XXXXXXXXXX` via `indianMobileSchema`.
 - Members are soft-deleted (`deletedAt`); always filter `deletedAt: null`.
 - Member codes (`M0001`…) are allocated with a row lock on `Gym.nextMemberNumber` inside a transaction.
-- Dates of birth etc. are date-only strings (`YYYY-MM-DD`) in DTOs.
+- Dates of birth etc. are date-only strings (`YYYY-MM-DD`) in DTOs. "Today" is the gym's date
+  (`db.today()`, Asia/Kolkata by default), never the server's. Use the helpers in `dates.ts`.
+- Membership dates are inclusive (a 30-day plan from the 1st ends on the 30th). Stored status
+  is ACTIVE/FROZEN/EXPIRED/CANCELLED; UPCOMING/EXPIRED are also derived from dates on read.
 
 ### Security rules (details in docs/SECURITY.md)
 
@@ -188,9 +200,15 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 - The web app reads the repo-root `.env` (see `next.config.ts`). There is no separate `apps/web/.env`.
 - Rate-limit storage is in memory, so it is per API instance. Add a Redis store before running multiple instances.
 - Windows: if `pnpm` is not found, run `corepack enable` from an admin shell.
+- The database must be UTF-8 (Indian-language names, ₹). `init.sql` and `pnpm db:embedded` now
+  force it; a `.pgdata` folder created before 2026-11-27 is WIN1252 on Windows: delete or rename
+  it and run `pnpm db:embedded`, `pnpm db:deploy`, `pnpm db:seed` again.
 
 ## Working agreements
 
 - Keep changes scoped to the task, and follow the members module's patterns.
 - Don't commit or push unless asked. Branch off `main` first.
 - Update PLAN.md status when a module ships, and this file when structure or rules change.
+- Shell `for` loops and other commands with long output: send the output to a temp file
+  outside the repo (e.g. `> /tmp/fitflow-<task>.log 2>&1`), then show only the lines that
+  matter (`grep`, `tail -n`, `head -n`). Don't print whole files or logs into the conversation.

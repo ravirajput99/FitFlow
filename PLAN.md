@@ -49,13 +49,13 @@ is organised and the rules to follow, see [CLAUDE.md](CLAUDE.md).
 
 ## Phases and status
 
-| Phase               | Scope                                                                                                                                                                            | Status  |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| 0 Foundation        | Monorepo, docker-compose, CI, Prisma schema + RLS, auth (password + OTP), RBAC, audit log, members CRUD, admin web shell, Swagger                                                | ✅ Done |
-| 1 Front desk MVP    | See breakdown below                                                                                                                                                              | ⏭ Next  |
-| 2 Mobile & training | Expo app (member + trainer flows), exercise library, workout/diet builders, progress, classes + booking/waitlist, PT packages and sessions                                       | Planned |
-| 3 Operations depth  | Biometric devices + access rules, staff HR/payroll, POS + inventory, expenses + P&L, multi-branch reports, campaigns, referrals, coupons                                         | Planned |
-| 4 SaaS layer        | Super-admin console, SaaS tiers + feature flags, Razorpay Subscriptions for gyms, message-credit wallet, impersonation, usage analytics, self-serve signup + trial, landing site | Planned |
+| Phase               | Scope                                                                                                                                                                            | Status         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| 0 Foundation        | Monorepo, docker-compose, CI, Prisma schema + RLS, auth (password + OTP), RBAC, audit log, members CRUD, admin web shell, Swagger                                                | ✅ Done        |
+| 1 Front desk MVP    | See breakdown below                                                                                                                                                              | 🔨 In progress |
+| 2 Mobile & training | Expo app (member + trainer flows), exercise library, workout/diet builders, progress, classes + booking/waitlist, PT packages and sessions                                       | Planned        |
+| 3 Operations depth  | Biometric devices + access rules, staff HR/payroll, POS + inventory, expenses + P&L, multi-branch reports, campaigns, referrals, coupons                                         | Planned        |
+| 4 SaaS layer        | Super-admin console, SaaS tiers + feature flags, Razorpay Subscriptions for gyms, message-credit wallet, impersonation, usage analytics, self-serve signup + trial, landing site | Planned        |
 
 Rough sizing with 2–3 developers: Phase 1 ≈ 6 weeks, Phase 2 ≈ 6, Phase 3 ≈ 5, Phase 4 ≈ 4.
 
@@ -79,13 +79,14 @@ in code, and each role stores its permission keys). Mobile app scaffolding is de
 Each item follows the module checklist in CLAUDE.md: schema, RLS migration, TENANT_MODELS,
 shared schemas, API module with audit, e2e (RBAC + isolation), web pages.
 
-1. **Gym settings & branches.** Settings page (profile, GSTIN, state code, invoice prefix,
+1. ✅ **Gym settings & branches.** Settings page (profile, GSTIN, state code, invoice prefix,
    hours), branch CRUD. Permission `settings.manage`.
-2. **Plans.** CRUD for `Plan` (duration days, price, joining fee, SAC code, GST rate,
+2. ✅ **Plans.** CRUD for `Plan` (duration days, price, joining fee, SAC code, GST rate,
    active flag). Permissions `plans.*`.
-3. **Memberships.** Assign a plan to a member, renew (start the day after current end),
-   freeze/unfreeze (extends end date), cancel. Status is derived; a nightly job marks
-   expired memberships. Validate that planId/memberId belong to the gym (FK checks bypass RLS).
+3. ✅ **Memberships.** Assign a plan to a member, renew (start the day after current end),
+   freeze/unfreeze (extends end date and shifts queued renewals), cancel. Status is derived
+   from dates on read; the nightly job that stores EXPIRED comes with notifications (item 7).
+   Validate that planId/memberId belong to the gym (FK checks bypass RLS).
 4. **Billing.** `Invoice`, `InvoiceItem`, `Payment`, `Refund`. GST split: CGST+SGST when the
    gym's state equals the place of supply, otherwise IGST. Gap-free invoice numbers per gym
    per financial year (row-locked counter). Part payments, dues, PDF receipts (S3).

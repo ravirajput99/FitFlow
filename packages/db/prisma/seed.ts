@@ -71,6 +71,7 @@ async function seedDemoGym() {
     city: DEMO.city,
     state: DEMO.state,
     gstStateCode: DEMO.gstStateCode,
+    openingHours: 'Mon–Sat 6 am–10 pm, Sun 7 am–12 pm',
     owner: {
       name: 'Demo Owner',
       email: 'owner@demo.fitflow.local',
@@ -109,7 +110,8 @@ async function seedDemoGym() {
       const memberCode = `${gym.memberCodePrefix}${String(i + 1).padStart(4, '0')}`;
       // Spread start dates so some memberships are active and some have expired.
       const start = new Date(today.getTime() - (i * 20 + 5) * DAY);
-      const end = new Date(start.getTime() + plan.durationDays * DAY);
+      // End dates are inclusive: a 30-day plan starting on the 1st ends on the 30th.
+      const end = new Date(start.getTime() + (plan.durationDays - 1) * DAY);
       await tx.member.create({
         data: {
           ...m,
@@ -125,6 +127,7 @@ async function seedDemoGym() {
               startDate: start,
               endDate: end,
               pricePaise: plan.pricePaise,
+              joiningFeePaise: plan.joiningFeePaise,
               status: end < today ? 'EXPIRED' : 'ACTIVE',
             },
           },

@@ -8,6 +8,7 @@ import { PERMISSIONS, type MemberDto, type Paginated } from '@fitflow/shared';
 import { Badge, Button, Card, Input, buttonVariants } from '@fitflow/ui';
 import { api } from '@/lib/api-client';
 import { formatDate, formatPhone } from '@/lib/format';
+import { MembershipBadge } from '@/components/membership-badge';
 import { useCan } from '@/lib/use-me';
 
 const PAGE_SIZE = 20;
@@ -68,12 +69,13 @@ export default function MembersPage() {
       </div>
 
       <Card className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="border-b border-border text-xs uppercase tracking-wide text-fg-muted">
             <tr>
               <th className="px-4 py-3 font-medium">Code</th>
               <th className="px-4 py-3 font-medium">Name</th>
               <th className="px-4 py-3 font-medium">Mobile</th>
+              <th className="px-4 py-3 font-medium">Membership</th>
               <th className="px-4 py-3 font-medium">Tags</th>
               <th className="px-4 py-3 font-medium">Joined</th>
             </tr>
@@ -81,21 +83,21 @@ export default function MembersPage() {
           <tbody>
             {isPending && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-fg-muted">
+                <td colSpan={6} className="px-4 py-8 text-center text-fg-muted">
                   Loading…
                 </td>
               </tr>
             )}
             {isError && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-danger">
+                <td colSpan={6} className="px-4 py-8 text-center text-danger">
                   {error.message}
                 </td>
               </tr>
             )}
             {data?.items.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-fg-muted">
+                <td colSpan={6} className="px-4 py-8 text-center text-fg-muted">
                   {debounced
                     ? 'No members match your search.'
                     : 'No members yet. Add your first member.'}
@@ -114,6 +116,20 @@ export default function MembersPage() {
                   </Link>
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap">{formatPhone(m.phone)}</td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  {m.currentMembership ? (
+                    <div className="flex flex-col items-start gap-0.5">
+                      <MembershipBadge status={m.currentMembership.displayStatus} />
+                      <span className="text-xs text-fg-muted">
+                        {m.currentMembership.displayStatus === 'UPCOMING'
+                          ? `from ${formatDate(m.currentMembership.startDate)}`
+                          : `till ${formatDate(m.currentMembership.endDate)}`}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-fg-muted">None</span>
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-1">
                     {m.tags.map((t) => (

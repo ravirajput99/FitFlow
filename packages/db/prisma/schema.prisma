@@ -56,6 +56,8 @@ model Gym {
   currency         String    @default("INR")
   invoicePrefix    String    @default("INV")
   memberCodePrefix String    @default("M")
+  /// Free text shown to members, e.g. "Mon–Sat 6 am–10 pm, Sun 7 am–12 pm".
+  openingHours     String?
   /// Next number used to build member codes (e.g. M0001). Incremented atomically.
   nextMemberNumber Int       @default(1)
   status           GymStatus @default(TRIAL)
@@ -197,19 +199,31 @@ model Plan {
   @@index([gymId])
 }
 
+/// A member's purchase of a plan. Dates are inclusive: the member may attend on endDate.
+/// Price fields are copied from the plan at sale time, so later plan edits don't change history.
 model Membership {
-  id            String           @id @default(cuid())
-  gymId         String
-  memberId      String
-  planId        String
-  startDate     DateTime         @db.Date
-  endDate       DateTime         @db.Date
-  status        MembershipStatus @default(ACTIVE)
-  pricePaise    Int
-  discountPaise Int              @default(0)
-  notes         String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id              String           @id @default(cuid())
+  gymId           String
+  memberId        String
+  planId          String
+  startDate       DateTime         @db.Date
+  endDate         DateTime         @db.Date
+  status          MembershipStatus @default(ACTIVE)
+  pricePaise      Int
+  discountPaise   Int              @default(0)
+  /// Charged only on a member's first membership.
+  joiningFeePaise Int              @default(0)
+  /// Set while FROZEN: the first day of the freeze. Unfreezing pushes endDate out.
+  frozenFrom      DateTime?        @db.Date
+  /// Total days this membership has been frozen (endDate already includes them).
+  frozenDays      Int              @default(0)
+  /// Day the last freeze ended. A back-dated freeze may not start before it (no double count).
+  resumedOn       DateTime?        @db.Date
+  cancelledAt     DateTime?
+  cancelReason    String?
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
   member Member @relation(fields: [memberId], references: [id], onDelete: Restrict)
