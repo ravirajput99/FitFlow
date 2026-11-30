@@ -30,7 +30,7 @@ pnpm install
 cp .env.example .env            # set JWT_ACCESS_SECRET to a long random string
 
 # PostgreSQL, pick one:
-docker compose -f infra/docker-compose.yml up -d   # Docker: Postgres + Redis + MinIO
+docker compose -f infra/docker-compose.yml up -d   # Docker: Postgres
 pnpm db:embedded                                    # no Docker: Postgres from npm, keep running
 
 pnpm db:deploy                  # apply migrations
@@ -200,7 +200,10 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 
 ## Testing notes
 
-- Unit: `node:test` in packages/shared and packages/db, Jest in apps/api (`*.spec.ts`).
+- Unit: `node:test` in packages/shared, packages/db and apps/web (BFF session helpers, run with
+  `--conditions=react-server` so `server-only` loads outside Next.js), Jest in apps/api (`*.spec.ts`).
+- `tenancy.e2e-spec.ts` fails if a table with a `gymId` column is missing from `TENANT_MODELS` or
+  has no forced RLS: add both for every new gym table.
 - e2e (`apps/api/test`): boots the real `AppModule` via `createTestApp()`, uses the real DB,
   creates throwaway gyms (`createGym`) and deletes them after. `CapturingOtpSender` captures codes.
   `test/setup-env.ts` raises the rate limits for tests.
@@ -210,6 +213,8 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 
 - `packages/shared` is consumed from `dist/`. Turbo builds it first; if types look stale, run `pnpm build --filter @fitflow/shared`.
 - Prisma interactive transactions cannot run on an extended client: use `tenantTransaction` / `systemTransaction`, not `db.client.$transaction(async …)`.
+- `NODE_ENV` is required (no default) so production safety checks can never be skipped by a
+  missing setting. Add `NODE_ENV=development` to an older local `.env`.
 - The web app reads the repo-root `.env` (see `next.config.ts`). There is no separate `apps/web/.env`.
 - Rate-limit storage is in memory, so it is per API instance. Add a Redis store before running multiple instances.
 - Windows: if `pnpm` is not found, run `corepack enable` from an admin shell.

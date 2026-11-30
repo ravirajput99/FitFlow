@@ -39,7 +39,6 @@ export type PlanCreate = z.output<typeof planCreateSchema>;
 
 /** Raw fields, not planCreateSchema.partial(): Zod 4 would re-apply the defaults on PATCH. */
 export const planUpdateSchema = z.object(planFields('update')).partial();
-export type PlanUpdateInput = z.input<typeof planUpdateSchema>;
 export type PlanUpdate = z.output<typeof planUpdateSchema>;
 
 export const planListQuerySchema = z.object({

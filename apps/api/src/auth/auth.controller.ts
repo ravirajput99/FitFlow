@@ -63,8 +63,8 @@ export class AuthController {
     return this.auth.verifyOtp(body, meta(req));
   }
 
+  // No strict limit: a refresh token is a 256-bit secret that cannot be guessed.
   @Public()
-  @AuthThrottle()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiZodBody(refreshSchema)
@@ -76,7 +76,6 @@ export class AuthController {
   }
 
   @Public()
-  @AuthThrottle()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiZodBody(refreshSchema)

@@ -72,6 +72,7 @@ async function proxy(req: NextRequest, { params }: { params: Promise<{ path: str
     if (refreshed) setSession(res, refreshed);
     return res;
   } catch {
+    // API down, deploying or rate-limiting the refresh: keep the session cookies untouched.
     return NextResponse.json({ message: 'Cannot reach the FitFlow API' }, { status: 502 });
   }
 }

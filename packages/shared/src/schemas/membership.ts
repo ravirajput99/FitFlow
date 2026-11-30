@@ -32,7 +32,6 @@ export const membershipCreateSchema = z.object({
   /** Money collected at the counter with the sale; omit to bill only. */
   payment: paymentCreateSchema.omit({ paidOn: true }).optional(),
 });
-export type MembershipCreateInput = z.input<typeof membershipCreateSchema>;
 export type MembershipCreate = z.output<typeof membershipCreateSchema>;
 
 export const membershipFreezeSchema = z.object({

@@ -41,7 +41,8 @@ export default function MemberPage() {
   if (isPending) return <p className="text-fg-muted">Loading…</p>;
   if (isError) return <p className="text-danger">{error.message}</p>;
 
-  const canEdit = can(PERMISSIONS.MEMBERS_WRITE);
+  const removed = !!member.deletedAt;
+  const canEdit = can(PERMISSIONS.MEMBERS_WRITE) && !removed;
 
   return (
     <div className="flex flex-col gap-5">
@@ -56,7 +57,7 @@ export default function MemberPage() {
             {formatDate(member.joinedAt)}
           </p>
         </div>
-        {can(PERMISSIONS.MEMBERS_DELETE) && (
+        {can(PERMISSIONS.MEMBERS_DELETE) && !removed && (
           <Button
             variant="secondary"
             className="text-danger"
@@ -71,6 +72,11 @@ export default function MemberPage() {
         )}
       </div>
 
+      {removed && (
+        <p role="status" className="rounded-md bg-warning/15 px-3 py-2 text-sm text-warning">
+          Removed on {formatDate(member.deletedAt)}. Kept read-only for their history and invoices.
+        </p>
+      )}
       {remove.isError && <p className="text-sm text-danger">{remove.error.message}</p>}
       {saved && (
         <p role="status" className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">
@@ -78,7 +84,7 @@ export default function MemberPage() {
         </p>
       )}
 
-      {can(PERMISSIONS.MEMBERSHIPS_READ) && <MembershipsCard memberId={id} />}
+      {can(PERMISSIONS.MEMBERSHIPS_READ) && <MembershipsCard memberId={id} readOnly={removed} />}
 
       {canEdit ? (
         <MemberForm
@@ -94,7 +100,9 @@ export default function MemberPage() {
           }}
         />
       ) : (
-        <p className="text-sm text-fg-muted">You can view this member but not edit them.</p>
+        !removed && (
+          <p className="text-sm text-fg-muted">You can view this member but not edit them.</p>
+        )
       )}
     </div>
   );

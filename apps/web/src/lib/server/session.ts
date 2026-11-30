@@ -43,6 +43,11 @@ export function clearSession(res: NextResponse) {
  */
 const inflight = new Map<string, Promise<LoginResponse | null>>();
 
+/**
+ * Resolves to the new session, or null when the API rejected the refresh token (the user
+ * must log in again). Rejects when the API could not answer (down, deploying, 429, 5xx):
+ * callers must then keep the cookies, so a hiccup never logs anyone out.
+ */
 export function refreshSession(
   refreshToken: string | undefined,
   headers: Record<string, string> = {},
@@ -56,13 +61,19 @@ export function refreshSession(
     headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
     cache: 'no-store',
-  })
-    .then(async (r) => (r.ok ? ((await r.json()) as LoginResponse) : null))
-    .catch(() => null);
+  }).then(async (r) => {
+    if (r.ok) return (await r.json()) as LoginResponse;
+    if (r.status === 400 || r.status === 401) return null;
+    throw new Error(`Session refresh failed with HTTP ${r.status}`);
+  });
 
   inflight.set(refreshToken, promise);
-  // Keep the result briefly so requests that arrive just after still reuse it.
-  void promise.finally(() => setTimeout(() => inflight.delete(refreshToken), 30_000));
+  promise.then(
+    // Keep an answer briefly so requests that arrive just after still reuse it...
+    () => setTimeout(() => inflight.delete(refreshToken), 30_000),
+    // ...but forget a failure at once, so the next request tries again.
+    () => inflight.delete(refreshToken),
+  );
   return promise;
 }
 

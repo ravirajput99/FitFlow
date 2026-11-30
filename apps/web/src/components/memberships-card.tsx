@@ -40,9 +40,16 @@ import { useCan } from '@/lib/use-me';
 type Action = 'freeze' | 'unfreeze' | 'cancel';
 
 /** A member's membership history with sell/renew, freeze, unfreeze and cancel. */
-export function MembershipsCard({ memberId }: { memberId: string }) {
+/** `readOnly`: the member was removed, so show history without actions. */
+export function MembershipsCard({
+  memberId,
+  readOnly = false,
+}: {
+  memberId: string;
+  readOnly?: boolean;
+}) {
   const can = useCan();
-  const canWrite = can(PERMISSIONS.MEMBERSHIPS_WRITE);
+  const canWrite = can(PERMISSIONS.MEMBERSHIPS_WRITE) && !readOnly;
   const queryClient = useQueryClient();
   const queryKey = ['memberships', memberId];
 

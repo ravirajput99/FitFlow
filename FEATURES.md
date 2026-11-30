@@ -110,6 +110,21 @@ Commit `f3c24ba` on `phase-1-front-desk` (pushed, not yet merged into `main`).
   - Correcting a mistaken payment (fix it in the database for now).
   - IGST and places of supply other than the gym's state.
 
+### Audit fixes (whole-repo audit after slice 2)
+
+Commit: pending (recorded in the follow-up commit) on `phase-1-front-desk`.
+
+- **Sessions survive API hiccups:** the web server only logs a user out when the API rejects
+  their refresh token. A deploy, network error or 429 now answers 502 and keeps the session.
+- **Refresh and logout** no longer share the strict per-IP login limit (refresh tokens can't be guessed).
+- **`NODE_ENV` is required:** production safety checks can no longer be skipped by a missing setting.
+- **Housekeeping:** expired refresh tokens and login codes older than an hour are deleted.
+- **Removed members** stay readable (read-only, marked removed), so their invoices still link.
+- **Tests:** web BFF session helpers (first web tests); a database check that every table with a
+  `gymId` is a tenant model with forced RLS.
+- **Removed:** Redis and MinIO from docker-compose and their settings (re-added by the slices
+  that use them); 8 unused exported types.
+
 ## 🔨 In progress
 
 Nothing yet. Next up: attendance (see below).

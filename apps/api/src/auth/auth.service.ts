@@ -110,11 +110,16 @@ export class AuthService {
     if (!gym) return;
     if (!(await this.otpAccount(gym.id, input.phone))) return;
 
+    // Housekeeping: codes older than the 1-hour window are expired and no longer counted.
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    await this.db.otpCode.deleteMany({
+      where: { gymId: gym.id, phone: input.phone, createdAt: { lt: hourAgo } },
+    });
     const recent = await this.db.otpCode.count({
       where: {
         gymId: gym.id,
         phone: input.phone,
-        createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) },
+        createdAt: { gt: hourAgo },
       },
     });
     if (recent >= OTP_MAX_PER_HOUR) {

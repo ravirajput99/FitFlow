@@ -34,7 +34,6 @@ export const memberCreateSchema = z.object({
   ...memberFields('create'),
   tags: memberFields('create').tags.default([]),
 });
-export type MemberCreateInput = z.input<typeof memberCreateSchema>;
 export type MemberCreate = z.output<typeof memberCreateSchema>;
 
 /**
@@ -42,7 +41,6 @@ export type MemberCreate = z.output<typeof memberCreateSchema>;
  * applies defaults, so a PATCH without `tags` would silently clear the member's tags.
  */
 export const memberUpdateSchema = z.object(memberFields('update')).partial();
-export type MemberUpdateInput = z.input<typeof memberUpdateSchema>;
 export type MemberUpdate = z.output<typeof memberUpdateSchema>;
 
 export const memberListQuerySchema = paginationQuerySchema.extend({
@@ -71,6 +69,8 @@ export interface MemberDto {
   joinedAt: string;
   createdAt: string;
   updatedAt: string;
+  /** Set when the member was removed: such members are read-only and missing from lists. */
+  deletedAt: string | null;
   /** Only in list results: the membership that matters today (running, else next, else last). */
   currentMembership?: MembershipSummary | null;
 }

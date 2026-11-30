@@ -25,7 +25,7 @@ packages/
   shared/    Zod schemas, types, permissions and roles used by every app
   ui/        Shared React components (Tailwind CSS)
   config/    TypeScript and ESLint presets
-infra/       docker-compose (PostgreSQL, Redis, MinIO) and the database init script
+infra/       docker-compose (PostgreSQL) and the database init script
 ```
 
 ## Getting started

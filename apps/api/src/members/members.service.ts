@@ -85,8 +85,11 @@ export class MembersService {
     };
   }
 
+  /** Also returns removed members (read-only, with deletedAt), so their invoices still link. */
   async get(id: string): Promise<MemberDto> {
-    return toMemberDto(await this.findActive(id));
+    const member = await this.db.client.member.findFirst({ where: { id } });
+    if (!member) throw new NotFoundException('Member not found');
+    return toMemberDto(member);
   }
 
   async create(input: MemberCreate): Promise<MemberDto> {

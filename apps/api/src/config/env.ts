@@ -9,7 +9,12 @@ import { z } from 'zod';
  */
 const envSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Required, no default: the production checks below must not be skipped by a deploy that
+    // forgot to set it.
+    NODE_ENV: z.enum(
+      ['development', 'test', 'production'],
+      'Set NODE_ENV to development, test or production',
+    ),
     DATABASE_URL: z.string().min(1),
     API_PORT: z.coerce.number().int().default(4000),
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
