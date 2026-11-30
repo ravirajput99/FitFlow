@@ -12,9 +12,9 @@ members, plans and renewals, GST billing, attendance, enquiries, trainers and st
 gym's data is isolated from every other gym's. India-first: INR in paise, GST, Razorpay/UPI,
 WhatsApp + SMS (MSG91), +91 mobile numbers.
 
-**Status:** Phase 0 (foundation) is done. Phase 1 (front desk) is in progress: settings,
-branches, plans, memberships and billing (GST invoices, payments, dues) are built;
-attendance is next. See PLAN.md.
+**Status:** Phases 0 and 1 are done (first versions): settings, plans, memberships, GST billing,
+attendance, enquiries, reminders, dashboard and member import. Phase 2 (mobile + training) is
+next. What was deferred is listed in PLAN.md and FEATURES.md.
 
 ## Stack (pinned versions, do not bump majors casually)
 
@@ -79,12 +79,18 @@ apps/api/src/                    NestJS API (all routes under /v1, except /healt
   plans/                         plan CRUD (deactivate, never delete)
   memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock
   invoices/                      GST invoices (gap-free numbers via Gym row lock), payments, cancel
+  attendance/                    check-in by member code / mobile; refuses without a running membership
+  leads/                         enquiries, follow-ups, convert to member (MembersService.createInTx)
+  reports/                       owner summary + payments CSV export (`reports.read`)
+  jobs/daily-jobs.service.ts     hourly: expire memberships, queue (per gym) + send reminders
+  notifications/                 `MessageSender` (login codes + reminders); `LogMessageSender` in dev
   health/                        GET /health (DB ping)
-apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing
+apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing, front-desk-ops
 apps/web/src/
   middleware.ts                  redirects to /login when there is no session cookie
   app/login/page.tsx             staff login
-  app/(app)/                     signed-in area: dashboard, members, plans, settings, billing list + printable invoice [id]
+  app/(app)/                     signed-in area: dashboard (owner summary + CSV export), members (+ import), plans, settings, billing,
+                                 attendance, enquiries
   app/api/auth/{login,logout}    BFF: sets/clears httpOnly cookies ff_at / ff_rt
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
@@ -97,7 +103,7 @@ apps/web/src/
   components/memberships-card.tsx  member page: history, sell/renew with GST preview, freeze/cancel
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
-  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address
+  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls)
   prisma/seed.ts                 idempotent demo data
   src/tenancy.ts                 forTenant / tenantTransaction / asSystem / systemTransaction, TENANT_MODELS
   src/provision.ts               provisionGym(): gym + system roles + main branch + owner
@@ -109,7 +115,8 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   dates.ts                       date-only helpers: todayIn(tz), addDays, daysBetween, to/fromDateOnly
   money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
   billing.ts                     taxLines (CGST/SGST, IGST, none), membershipChargeLines, financialYear, invoiceNumber
-  schemas/{common,auth,member,gym,plan,membership,invoice}.ts  Zod schemas + DTOs (single source of validation)
+  csv.ts                         parseCsv, toCsv (formula-safe), membersFromCsv (import column mapping)
+  schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
 infra/                           docker-compose (dev only), postgres/init.sql (creates non-superuser role)
@@ -216,6 +223,9 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 - `NODE_ENV` is required (no default) so production safety checks can never be skipped by a
   missing setting. Add `NODE_ENV=development` to an older local `.env`.
 - The web app reads the repo-root `.env` (see `next.config.ts`). There is no separate `apps/web/.env`.
+- The daily job runs on a timer inside each API process (not in tests: call `DailyJobsService.run(now)`).
+  Two processes running it is safe (reminders are unique per member, kind and day; sending claims
+  each row first) but does the work twice: move it to BullMQ before running several API instances.
 - Rate-limit storage is in memory, so it is per API instance. Add a Redis store before running multiple instances.
 - Windows: if `pnpm` is not found, run `corepack enable` from an admin shell.
 - The database must be UTF-8 (Indian-language names, ₹). `init.sql` and `pnpm db:embedded` now

@@ -3,7 +3,7 @@ import request from 'supertest';
 import { PERMISSIONS } from '@fitflow/shared';
 import type { PrismaService } from '../src/prisma/prisma.service';
 import {
-  CapturingOtpSender,
+  CapturingSender,
   PASSWORD,
   createGym,
   createTestApp,
@@ -16,7 +16,7 @@ import {
 describe('Auth', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let otp: CapturingOtpSender;
+  let otp: CapturingSender;
   let gym: TestGym;
 
   beforeAll(async () => {

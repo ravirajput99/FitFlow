@@ -2,4 +2,4 @@
 process.env.NODE_ENV = 'test';
 process.env.AUTH_RATE_LIMIT ??= '1000';
 process.env.API_RATE_LIMIT ??= '10000';
-process.env.OTP_PROVIDER = 'log';
+process.env.SMS_PROVIDER = 'log';

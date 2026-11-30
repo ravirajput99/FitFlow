@@ -33,7 +33,7 @@ data**, **account takeover** (especially gym owners), and **abuse that costs mon
 | Open redirect after login              | `next` param must be a same-site path (`/x`, not `//x`)                                                                                                                                                               | `app/login/page.tsx`                              |
 | Deep-paging DoS                        | `pageSize` ≤ 100, `page` ≤ 10 000, search ≤ 100 chars                                                                                                                                                                 | `schemas/common.ts`, `schemas/member.ts`          |
 | Information leaks                      | Swagger off in production by default; DB errors return generic messages (logged server-side); DTO mappers never expose password hashes                                                                                | `app.factory.ts`, `prisma-exception.filter.ts`    |
-| Dev settings in production             | Env validation refuses `OTP_PROVIDER=log`, the example JWT secret and `TRUST_PROXY=true` in production, and refuses to start without `NODE_ENV`; seed refuses `NODE_ENV=production`; compose ports bound to 127.0.0.1 | `config/env.ts`, `seed.ts`, `docker-compose.yml`  |
+| Dev settings in production             | Env validation refuses `SMS_PROVIDER=log`, the example JWT secret and `TRUST_PROXY=true` in production, and refuses to start without `NODE_ENV`; seed refuses `NODE_ENV=production`; compose ports bound to 127.0.0.1 | `config/env.ts`, `seed.ts`, `docker-compose.yml`  |
 | Audit                                  | Every member create/update/delete is logged with actor, before/after, IP and user agent                                                                                                                               | `audit.service.ts`                                |
 
 The `security`, `tenancy`, `auth` and `members-rbac` e2e suites in `apps/api/test/` prove most of the above.
@@ -45,7 +45,7 @@ The `security`, `tenancy`, `auth` and `members-rbac` e2e suites in `apps/api/tes
 - [ ] TLS everywhere; the web app sits behind a load balancer or reverse proxy that **appends** to `X-Forwarded-For`, and Next.js is not reachable directly.
 - [ ] `TRUST_PROXY` lists the web server and load-balancer addresses (never `true`).
 - [ ] `CORS_ORIGINS` is exactly the production web origin(s).
-- [ ] `OTP_PROVIDER=msg91` with DLT-approved templates.
+- [ ] A real SMS provider (MSG91 with DLT-approved templates) implemented as a `MessageSender` and selected by `SMS_PROVIDER`. Until then the API refuses to start in production.
 - [ ] Redis-backed throttler storage if more than one API instance runs.
 - [ ] Postgres not publicly reachable; automated encrypted backups; separate staging DB.
 - [ ] Swagger left off (`SWAGGER_ENABLED` unset) or protected.

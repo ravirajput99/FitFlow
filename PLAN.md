@@ -49,13 +49,13 @@ is organised and the rules to follow, see [CLAUDE.md](CLAUDE.md).
 
 ## Phases and status
 
-| Phase               | Scope                                                                                                                                                                            | Status         |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| 0 Foundation        | Monorepo, docker-compose, CI, Prisma schema + RLS, auth (password + OTP), RBAC, audit log, members CRUD, admin web shell, Swagger                                                | ✅ Done        |
-| 1 Front desk MVP    | See breakdown below                                                                                                                                                              | 🔨 In progress |
-| 2 Mobile & training | Expo app (member + trainer flows), exercise library, workout/diet builders, progress, classes + booking/waitlist, PT packages and sessions                                       | Planned        |
-| 3 Operations depth  | Biometric devices + access rules, staff HR/payroll, POS + inventory, expenses + P&L, multi-branch reports, campaigns, referrals, coupons                                         | Planned        |
-| 4 SaaS layer        | Super-admin console, SaaS tiers + feature flags, Razorpay Subscriptions for gyms, message-credit wallet, impersonation, usage analytics, self-serve signup + trial, landing site | Planned        |
+| Phase               | Scope                                                                                                                                                                            | Status                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 0 Foundation        | Monorepo, docker-compose, CI, Prisma schema + RLS, auth (password + OTP), RBAC, audit log, members CRUD, admin web shell, Swagger                                                | ✅ Done                                 |
+| 1 Front desk MVP    | See breakdown below                                                                                                                                                              | ✅ Done (first versions; see "Not yet") |
+| 2 Mobile & training | Expo app (member + trainer flows), exercise library, workout/diet builders, progress, classes + booking/waitlist, PT packages and sessions                                       | Planned                                 |
+| 3 Operations depth  | Biometric devices + access rules, staff HR/payroll, POS + inventory, expenses + P&L, multi-branch reports, campaigns, referrals, coupons                                         | Planned                                 |
+| 4 SaaS layer        | Super-admin console, SaaS tiers + feature flags, Razorpay Subscriptions for gyms, message-credit wallet, impersonation, usage analytics, self-serve signup + trial, landing site | Planned                                 |
 
 Rough sizing with 2–3 developers: Phase 1 ≈ 6 weeks, Phase 2 ≈ 6, Phase 3 ≈ 5, Phase 4 ≈ 4.
 
@@ -92,14 +92,21 @@ shared schemas, API module with audit, e2e (RBAC + isolation), web pages.
    (`INV/26-27/0001`), part payments (cash/UPI/card/bank), dues list, printable invoice page,
    cancel unpaid invoices (`billing.refund`). **Not yet:** Razorpay payment links + webhook,
    PDF receipts on S3, refunds/credit notes, voiding a mistaken payment, IGST/other places of supply.
-5. **Attendance.** Manual check-in at the front desk, QR check-in (signed, short-lived token),
-   block when the membership is expired or dues are pending (configurable), live "in gym" count.
-6. **Enquiries / leads.** `Lead`, `LeadFollowUp`, status pipeline, follow-up reminders, convert a lead to a member.
-7. **Notifications.** Redis + BullMQ. WhatsApp (Meta Cloud API or BSP) and MSG91 SMS
-   (DLT templates) for renewal, dues and birthday reminders. `NotificationLog`. Swap the `log`
-   OTP sender for MSG91. Per-gym message limits, so one gym cannot run up SMS costs.
-8. **Dashboard & reports.** Collections, dues, expiring soon, renewals, attendance; Excel export.
-9. **Excel import of members** (validate every row with `memberCreateSchema`, report errors per row).
+5. ✅ **Attendance (first version).** Check-in by member code or mobile (USB barcode/QR scanners
+   type the code), refused without a running membership, dues shown, double scans ignored, daily
+   list. **Not yet:** signed QR from the member app (Phase 2), live "in gym" count (needs
+   check-out), configurable block on dues.
+6. ✅ **Enquiries / leads.** Source, status pipeline, follow-up date, "follow-up due" list,
+   convert to member. **Not yet:** follow-up history table, trial passes, lead-ad capture.
+7. ✅ **Reminders (first version).** Hourly in-process job: stores EXPIRED, queues renewal (7 and
+   1 days before), dues (3 and 10 days after invoice) and birthday messages once per member and
+   day, 9 am–9 pm gym time, sent through one `MessageSender` (also used for OTPs). **Not yet:**
+   real MSG91 / WhatsApp sending (needs accounts + DLT templates), Redis + BullMQ, per-gym
+   message limits, editable templates.
+8. ✅ **Dashboard & reports.** Owner summary (active members, check-ins, collections, dues,
+   ending soon without renewal, follow-ups, reminders) and payments CSV export for Excel.
+9. ✅ **Member import** from CSV (Excel "Save as CSV"), all-or-nothing, errors per row, rows that
+   are already members refused. **Not yet:** reading `.xlsx` directly.
 
 Before production (Phase 1 exit): Redis-backed rate limiting, MSG91 OTP, error monitoring,
 backups, and the production checklist in docs/SECURITY.md.

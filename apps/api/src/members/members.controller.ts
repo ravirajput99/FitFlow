@@ -14,10 +14,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   PERMISSIONS,
   memberCreateSchema,
+  memberImportSchema,
   memberListQuerySchema,
   memberUpdateSchema,
   type MemberCreate,
   type MemberDto,
+  type MemberImport,
   type MemberListQuery,
   type MemberUpdate,
   type Paginated,
@@ -39,6 +41,15 @@ export class MembersController {
     @Query(new ZodPipe(memberListQuerySchema)) query: MemberListQuery,
   ): Promise<Paginated<MemberDto>> {
     return this.members.list(query);
+  }
+
+  @Post('import')
+  @RequirePermissions(PERMISSIONS.MEMBERS_WRITE)
+  @ApiZodBody(memberImportSchema)
+  import(
+    @Body(new ZodPipe(memberImportSchema)) body: MemberImport,
+  ): Promise<{ created: number; codes: string[] }> {
+    return this.members.import(body);
   }
 
   @Get(':id')

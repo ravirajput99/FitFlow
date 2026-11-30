@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PERMISSIONS,
+  memberImportSchema,
+  membersFromCsv,
+  parseCsv,
+  toCsv,
   financialYear,
   invoiceNumber,
   membershipChargeLines,
@@ -180,4 +184,45 @@ test('GST is split per line: CGST + SGST, IGST, or none for a bill of supply', (
   );
   assert.equal(odd.cgstPaise, 9);
   assert.equal(odd.totalPaise, 101 + 9 + 9);
+});
+
+test('CSV: quotes, escaped quotes, CRLF, BOM and blank lines', () => {
+  const text = '\uFEFFName,Notes\r\n"Sharma, Aarav","said ""hi"""\r\n\r\nDiya,"two\nlines"\n';
+  assert.deepEqual(parseCsv(text), [
+    ['Name', 'Notes'],
+    ['Sharma, Aarav', 'said "hi"'],
+    ['Diya', 'two\nlines'],
+  ]);
+  // Round trip, and formula-looking cells are defused for Excel.
+  assert.deepEqual(
+    parseCsv(
+      toCsv([
+        ['a,b', 'x"y'],
+        ['=SUM(A1)', 5],
+      ]),
+    ),
+    [
+      ['a,b', 'x"y'],
+      ["'=SUM(A1)", '5'],
+    ],
+  );
+});
+
+test('member sheets map to import rows that the import schema accepts', () => {
+  const { rows, unknownColumns } = membersFromCsv(
+    parseCsv(
+      'Name,Mobile No.,Gender,DOB,Tags,Locker\nAarav Kumar Sharma,98110 00001,M,5/3/1990,morning; weight-loss,12\n',
+    ),
+  );
+  assert.deepEqual(unknownColumns, ['Locker']);
+  assert.deepEqual(rows[0], {
+    firstName: 'Aarav',
+    lastName: 'Kumar Sharma',
+    phone: '98110 00001',
+    gender: 'MALE',
+    dateOfBirth: '1990-03-05',
+    tags: ['morning', 'weight-loss'],
+  });
+  const parsed = memberImportSchema.parse({ rows });
+  assert.equal(parsed.rows[0]!.phone, '+919811000001');
 });

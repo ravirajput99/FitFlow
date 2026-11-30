@@ -83,6 +83,9 @@ export function refreshSession(
  */
 export const MAX_BODY_BYTES = 100 * 1024;
 
+/** Member import (up to 500 rows). Must match the API's JSON limit in app.factory.ts. */
+export const IMPORT_MAX_BYTES = 1024 * 1024;
+
 /** Reads the request body as text, or returns null if it is larger than `limit`. */
 export async function readBody(req: NextRequest, limit = MAX_BODY_BYTES): Promise<string | null> {
   if (Number(req.headers.get('content-length') ?? 0) > limit) return null;

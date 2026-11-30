@@ -30,6 +30,11 @@ export function currentContext(): RequestContext {
   return ctx;
 }
 
+/** Does the current caller hold this permission? For data that only some roles may see. */
+export function callerCan(permission: Permission): boolean {
+  return currentContext().permissions?.includes(permission) ?? false;
+}
+
 /** For background jobs and tests: run code with an explicit context. */
 export function runWithContext<T>(ctx: RequestContext, fn: () => T): T {
   return storage.run(ctx, fn);

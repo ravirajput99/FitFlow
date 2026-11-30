@@ -43,6 +43,15 @@ export type MemberCreate = z.output<typeof memberCreateSchema>;
 export const memberUpdateSchema = z.object(memberFields('update')).partial();
 export type MemberUpdate = z.output<typeof memberUpdateSchema>;
 
+/** Bulk import (from a CSV): all rows are checked; nothing is saved unless every row is valid. */
+export const memberImportSchema = z.object({
+  rows: z
+    .array(memberCreateSchema.omit({ branchId: true }))
+    .min(1, 'The file has no members')
+    .max(500, 'Import at most 500 members at a time'),
+});
+export type MemberImport = z.output<typeof memberImportSchema>;
+
 export const memberListQuerySchema = paginationQuerySchema.extend({
   search: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
 });

@@ -4,9 +4,9 @@ Gym management SaaS for Indian gyms. Many gyms sign up, and each one manages its
 renewals, GST billing, attendance, trainers and staff, with its data kept separate from
 every other gym.
 
-**Status:** Phase 0 (foundation) is done: monorepo, database, multi-gym isolation, login,
-roles and permissions, audit log, and a working Members module in the admin web panel.
-See [the roadmap](#roadmap) for what comes next.
+**Status:** Phases 0 (foundation) and 1 (front desk: members, plans, memberships, GST billing,
+attendance, enquiries, reminders, dashboard, member import) are done in first versions.
+Phase 2 (mobile app and training) is next. See [the roadmap](#roadmap).
 
 **Docs:** [CLAUDE.md](CLAUDE.md) (code map, architecture rules, how to add a module) ·
 [PLAN.md](PLAN.md) (full product plan and phase status) ·
@@ -53,7 +53,7 @@ Open http://localhost:3000 and sign in with gym ID `demo`:
 | Receptionist | frontdesk@demo.fitflow.local | Demo@1234 |
 
 API docs: http://localhost:4000/docs. Member OTP codes are printed in the API console
-in development (`OTP_PROVIDER=log`).
+in development (`SMS_PROVIDER=log`), and so are reminders.
 
 ## Commands
 

@@ -18,10 +18,9 @@ import {
   type MembershipFreeze,
   type MembershipListQuery,
   type Paginated,
-  type Permission,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
-import { currentContext } from '../common/request-context';
+import { callerCan } from '../common/request-context';
 import { fieldError } from '../common/zod';
 import { InvoicesService } from '../invoices/invoices.service';
 import { TenantDbService } from '../prisma/tenant-db.service';
@@ -298,9 +297,6 @@ export class MembershipsService {
     return toDto(after, today);
   }
 }
-
-const callerCan = (permission: Permission) =>
-  currentContext().permissions?.includes(permission) ?? false;
 
 /** Invoice amounts are billing data: hidden from roles without billing.read (e.g. trainers). */
 function toDto(m: MembershipWithPlan, today: string): MembershipDto {

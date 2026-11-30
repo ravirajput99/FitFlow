@@ -46,9 +46,14 @@ export default function MembersPage() {
           <p className="text-sm text-fg-muted">{data ? `${data.total} total` : ' '}</p>
         </div>
         {can(PERMISSIONS.MEMBERS_WRITE) && (
-          <Link href="/members/new" className={buttonVariants()}>
-            <Plus size={16} aria-hidden /> Add member
-          </Link>
+          <div className="flex gap-2">
+            <Link href="/members/import" className={buttonVariants({ variant: 'secondary' })}>
+              Import
+            </Link>
+            <Link href="/members/new" className={buttonVariants()}>
+              <Plus size={16} aria-hidden /> Add member
+            </Link>
+          </div>
         )}
       </div>
 

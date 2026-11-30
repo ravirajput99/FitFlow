@@ -125,28 +125,51 @@ Commit `3780669` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 - **Removed:** Redis and MinIO from docker-compose and their settings (re-added by the slices
   that use them); 8 unused exported types.
 
+### Phase 1, slice 3: Attendance, enquiries, reminders, dashboard, import
+
+Commit: pending (recorded in the follow-up commit) on `phase-1-front-desk`.
+
+- **Attendance:**
+  - Check-in by member code (any case) or mobile number. USB barcode/QR scanners work, since
+    they type the code and press Enter.
+  - Refused without a running membership, with the reason (none, expired on…, frozen).
+  - The desk sees the member's dues. A second scan within 10 minutes is ignored.
+  - Daily list with a date picker.
+- **Enquiries:** name, mobile, source, interest, notes, status (New → Contacted → On trial →
+  Joined / Lost) and follow-up date. "Follow-up due" view and search. Converting an enquiry
+  creates the member in one transaction (and only once).
+- **Reminders:**
+  - An hourly job inside the API marks memberships EXPIRED.
+  - It queues renewal (7 and 1 days before the end, if no renewal is sold), dues (3 and 10
+    days after an unpaid invoice) and birthday messages. Each goes once per member, kind and
+    day, only between 9 am and 9 pm gym time.
+  - Messages go out through one `MessageSender` that also sends login codes. The setting is
+    renamed from `OTP_PROVIDER` to `SMS_PROVIDER`.
+- **Dashboard:** for owners and managers: active members, check-ins today, collections today
+  and this month, dues, follow-ups due, reminders sent, and who is ending in the next 7 days
+  without a renewal. Payments export as a CSV that opens in Excel (formula-safe, with ₹ and
+  Hindi intact).
+- **Member import:** from CSV (Excel "Save as CSV"), up to 500 rows. All or nothing, with
+  errors shown per row. Rows that are already members are refused, so a file can't be
+  imported twice.
+- ⏸ **Deferred:**
+  - Real MSG91 / WhatsApp sending (needs accounts and DLT templates; development logs messages).
+  - Redis + BullMQ for jobs; per-gym message limits; editable templates.
+  - Signed QR from the member app, a live "in gym" count (needs check-out), and a
+    configurable block on dues.
+  - Follow-up history, trial passes, lead-ad capture.
+  - Reading `.xlsx` files directly; more report types.
+
 ## 🔨 In progress
 
-Nothing yet. Next up: attendance (see below).
+Nothing yet. Next up: Phase 2 (see below).
 
 ## ⏭ Upcoming
 
-### Rest of Phase 1: Front desk
+### Before production
 
-- **Attendance:** manual and QR check-in; block entry on an expired membership or dues; live
-  "in gym" count.
-- **Enquiries / leads:** capture, follow-ups, pipeline, trial passes, convert to member.
-- **Reminders:**
-  - WhatsApp (Meta Cloud API or a BSP) and MSG91 SMS for renewals, dues and birthdays;
-    notification log and per-gym message limits.
-  - MSG91 for login OTPs.
-  - Redis + BullMQ, and the nightly job that stores EXPIRED on memberships.
-- **Dashboard and reports:** collections, dues, memberships expiring soon, renewals,
-  attendance; Excel export.
-- **Excel import of members:** every row checked by the member schema, with errors reported
-  per row.
-- **Before production:** Redis-backed rate limiting, error monitoring, backups, and the
-  checklist in docs/SECURITY.md.
+- Redis-backed rate limiting and jobs, real SMS/WhatsApp provider, error monitoring, backups,
+  and the checklist in docs/SECURITY.md.
 
 ### Phase 2: Mobile and training
 

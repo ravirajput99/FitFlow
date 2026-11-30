@@ -44,6 +44,35 @@ enum PaymentMode {
   OTHER
 }
 
+enum LeadStatus {
+  NEW
+  CONTACTED
+  TRIAL
+  WON
+  LOST
+}
+
+enum LeadSource {
+  WALK_IN
+  PHONE
+  WEBSITE
+  SOCIAL
+  REFERRAL
+  OTHER
+}
+
+enum ReminderKind {
+  RENEWAL
+  DUES
+  BIRTHDAY
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 enum MembershipStatus {
   ACTIVE
   FROZEN
@@ -92,6 +121,9 @@ model Gym {
   invoices     Invoice[]
   invoiceItems InvoiceItem[]
   payments     Payment[]
+  checkIns     CheckIn[]
+  leads        Lead[]
+  reminders    Reminder[]
   auditLogs    AuditLog[]
   otpCodes     OtpCode[]
 }
@@ -194,6 +226,9 @@ model Member {
   memberships Membership[]
   invoices    Invoice[]
   payments    Payment[]
+  checkIns    CheckIn[]
+  reminders   Reminder[]
+  lead        Lead?
 
   @@unique([gymId, memberCode])
   @@index([gymId, deletedAt, createdAt])
@@ -341,6 +376,64 @@ model Payment {
 
   @@index([gymId, invoiceId])
   @@index([gymId, paidOn])
+}
+
+/// One visit. `date` is the gym-local day, for daily lists and reports.
+model CheckIn {
+  id        String   @id @default(cuid())
+  gymId     String
+  memberId  String
+  date      DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, date])
+  @@index([gymId, memberId, createdAt])
+}
+
+/// An enquiry from a prospective member. Converting it creates a Member and links it.
+model Lead {
+  id         String     @id @default(cuid())
+  gymId      String
+  name       String
+  phone      String
+  email      String?
+  source     LeadSource @default(WALK_IN)
+  status     LeadStatus @default(NEW)
+  interest   String?
+  notes      String?
+  /// Next follow-up call (gym-local date).
+  followUpOn DateTime?  @db.Date
+  memberId   String?    @unique
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  gym    Gym     @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([gymId, status, followUpOn])
+}
+
+/// A renewal / dues / birthday message for one member on one gym-local day (never twice).
+model Reminder {
+  id        String         @id @default(cuid())
+  gymId     String
+  memberId  String
+  kind      ReminderKind
+  date      DateTime       @db.Date
+  phone     String
+  message   String
+  status    ReminderStatus @default(PENDING)
+  sentAt    DateTime?
+  createdAt DateTime       @default(now())
+
+  gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([gymId, memberId, kind, date])
+  @@index([status, createdAt])
 }
 
 /// Who changed what. gymId is null for platform-level (super-admin) actions.
