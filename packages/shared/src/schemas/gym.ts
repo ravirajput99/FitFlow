@@ -88,7 +88,10 @@ export const gymSettingsUpdateSchema = z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z0-9/-]{1,10}$/, 'Up to 10 letters, numbers, "/" or "-"'),
+      .regex(
+        /^[A-Z0-9]{1,4}$/,
+        'Up to 4 letters or numbers (GST caps invoice numbers at 16 characters)',
+      ),
     openingHours: optional(z.string().trim().max(200), 'update'),
   })
   .partial()

@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PERMISSIONS,
+  financialYear,
+  invoiceNumber,
+  membershipChargeLines,
+  taxLines,
   addDays,
   daysBetween,
   formatINR,
@@ -130,4 +134,50 @@ test('gym settings validate GSTIN against the state code', () => {
   );
   // Blank clears the value on PATCH.
   assert.deepEqual(gymSettingsUpdateSchema.parse({ gstin: '' }), { gstin: null });
+});
+
+test('financial year and invoice numbers follow GST rules', () => {
+  assert.equal(financialYear('2026-03-31'), '2025-26');
+  assert.equal(financialYear('2026-04-01'), '2026-27');
+  assert.equal(financialYear('2099-12-01'), '2099-00');
+  assert.equal(invoiceNumber('INV', '2026-27', 1), 'INV/26-27/0001');
+  // 4-char prefix and a 5-digit sequence still fit the 16-character legal limit.
+  assert.equal(invoiceNumber('GOLD', '2026-27', 12345).length, 16);
+});
+
+test('GST is split per line: CGST + SGST, IGST, or none for a bill of supply', () => {
+  const plan = {
+    name: 'Monthly',
+    durationDays: 30,
+    pricePaise: 150000,
+    joiningFeePaise: 50000,
+    taxRateBps: 1800,
+    sacCode: '999723',
+  };
+  const lines = membershipChargeLines(plan, 10000, true);
+  assert.equal(lines.length, 2);
+  assert.equal(membershipChargeLines(plan, 0, false).length, 1);
+
+  const intra = taxLines(lines, 'intra');
+  assert.equal(intra.taxablePaise, 190000);
+  assert.equal(intra.cgstPaise, 17100);
+  assert.equal(intra.sgstPaise, 17100);
+  assert.equal(intra.igstPaise, 0);
+  assert.equal(intra.totalPaise, 224200);
+
+  const inter = taxLines(lines, 'inter');
+  assert.equal(inter.igstPaise, 34200);
+  assert.equal(inter.totalPaise, 224200);
+
+  const none = taxLines(lines, 'none');
+  assert.equal(none.totalPaise, 190000);
+  assert.equal(none.lines[0]!.taxRateBps, 0);
+
+  // Odd paise: each half is rounded on its own, and the total is their sum.
+  const odd = taxLines(
+    [{ description: 'x', sacCode: '999723', pricePaise: 101, discountPaise: 0, taxRateBps: 1800 }],
+    'intra',
+  );
+  assert.equal(odd.cgstPaise, 9);
+  assert.equal(odd.totalPaise, 101 + 9 + 9);
 });

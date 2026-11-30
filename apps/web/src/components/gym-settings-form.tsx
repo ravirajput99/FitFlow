@@ -117,7 +117,7 @@ export function GymSettingsForm({
           {text('pincode', 'PIN code', { inputMode: 'numeric' })}
           {text('invoicePrefix', 'Invoice number prefix *', {
             autoCapitalize: 'characters',
-            hint: 'e.g. INV → INV/2026-27/0001',
+            hint: 'Up to 4 characters, e.g. INV → INV/26-27/0001',
           })}
           <div className="sm:col-span-2">
             {text('openingHours', 'Opening hours', { placeholder: 'Mon–Sat 6 am–10 pm' })}

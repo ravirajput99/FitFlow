@@ -2,16 +2,21 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
+  PAYMENT_MODES,
+  PAYMENT_MODE_LABELS,
   PERMISSIONS,
   formatINR,
+  membershipChargeLines,
   membershipCreateSchema,
   rupeesSchema,
-  taxPaise,
+  taxLines,
   todayIn,
+  type GymDto,
   type MembershipDto,
   type Paginated,
   type PlanDto,
@@ -67,7 +72,11 @@ export function MembershipsCard({ memberId }: { memberId: string }) {
     if (fromDate) act.mutate({ id: m.id, action: 'freeze', body: { fromDate } });
   };
   const cancel = (m: MembershipDto) => {
-    const reason = window.prompt(`Cancel ${m.planName}? Reason:`);
+    const invoiceNote =
+      m.invoice?.status === 'UNPAID'
+        ? ` Its unpaid invoice ${m.invoice.number} is cancelled too.`
+        : '';
+    const reason = window.prompt(`Cancel ${m.planName}?${invoiceNote} Reason:`);
     if (reason?.trim()) act.mutate({ id: m.id, action: 'cancel', body: { reason } });
   };
 
@@ -103,6 +112,21 @@ export function MembershipsCard({ memberId }: { memberId: string }) {
                     {m.joiningFeePaise > 0 && ` + ${formatINR(m.joiningFeePaise)} joining`}
                     {m.cancelReason && ` · cancelled: ${m.cancelReason}`}
                   </div>
+                  {m.invoice && (
+                    <div className="text-xs">
+                      <Link
+                        href={`/billing/${m.invoice.id}`}
+                        className="font-mono text-primary hover:underline"
+                      >
+                        {m.invoice.number}
+                      </Link>
+                      {m.invoice.status === 'CANCELLED'
+                        ? ' · invoice cancelled'
+                        : m.invoice.paidPaise < m.invoice.totalPaise
+                          ? ` · ${formatINR(m.invoice.totalPaise - m.invoice.paidPaise)} due`
+                          : ' · paid'}
+                    </div>
+                  )}
                 </div>
                 {canWrite && (
                   <div className="flex gap-2">
@@ -157,8 +181,21 @@ export function MembershipsCard({ memberId }: { memberId: string }) {
   );
 }
 
+/** Money collected at the counter: blank (or 0) means bill only, no payment yet. */
+const collectSchema = z
+  .object({
+    amountPaise: z.union([z.literal(''), rupeesSchema]),
+    mode: z.enum(PAYMENT_MODES),
+  })
+  .transform((p) =>
+    p.amountPaise === '' || p.amountPaise === 0 ? undefined : { ...p, amountPaise: p.amountPaise },
+  );
+
 /** Rupees in the form, paise to the API. */
-const sellFormSchema = membershipCreateSchema.extend({ discountPaise: rupeesSchema });
+const sellFormSchema = membershipCreateSchema.extend({
+  discountPaise: rupeesSchema,
+  payment: collectSchema,
+});
 type SellInput = z.input<typeof sellFormSchema>;
 type SellValues = z.output<typeof sellFormSchema>;
 
@@ -171,12 +208,23 @@ function SellMembershipForm({
   isFirst: boolean;
   onSold: () => Promise<unknown>;
 }) {
+  const can = useCan();
+  const canCollect = can(PERMISSIONS.BILLING_WRITE);
   const [formError, setFormError] = useState<string | null>(null);
   const { data: plans } = useQuery({
     queryKey: ['plans', { includeInactive: false }],
     queryFn: () => api<PlanDto[]>('/plans?includeInactive=false'),
   });
+  const { data: gym } = useQuery({ queryKey: ['gym'], queryFn: () => api<GymDto>('/gym') });
 
+  const defaultValues: SellInput = {
+    memberId,
+    planId: '',
+    startDate: '',
+    discountPaise: '0',
+    notes: '',
+    payment: { amountPaise: '', mode: 'UPI' },
+  };
   const {
     register,
     handleSubmit,
@@ -186,7 +234,7 @@ function SellMembershipForm({
     formState: { errors, isSubmitting },
   } = useForm<SellInput, unknown, SellValues>({
     resolver: zodResolver(sellFormSchema),
-    defaultValues: { memberId, planId: '', startDate: '', discountPaise: '0', notes: '' },
+    defaultValues,
   });
 
   const plan = plans?.find((p) => p.id === watch('planId'));
@@ -196,7 +244,7 @@ function SellMembershipForm({
     setFormError(null);
     try {
       await api<MembershipDto>('/memberships', apiJson('POST', values));
-      reset();
+      reset(defaultValues);
       await onSold();
     } catch (err) {
       setFormError(applyServerErrors(err, setError));
@@ -231,10 +279,40 @@ function SellMembershipForm({
         <Field id="notes" label="Notes" error={errors.notes?.message}>
           <Input id="notes" {...register('notes')} />
         </Field>
+        {canCollect && (
+          <>
+            <Field
+              id="payment.amountPaise"
+              label="Collect now (₹)"
+              hint="Blank = bill only; record payment later"
+              error={errors.payment?.amountPaise?.message}
+            >
+              <Input
+                id="payment.amountPaise"
+                inputMode="decimal"
+                {...register('payment.amountPaise')}
+              />
+            </Field>
+            <Field id="payment.mode" label="Paid by" error={errors.payment?.mode?.message}>
+              <Select id="payment.mode" {...register('payment.mode')}>
+                {PAYMENT_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {PAYMENT_MODE_LABELS[m]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </>
+        )}
       </div>
 
-      {plan && discount.success && (
-        <PriceSummary plan={plan} discountPaise={discount.data} isFirst={isFirst} />
+      {plan && discount.success && gym && (
+        <PriceSummary
+          plan={plan}
+          discountPaise={discount.data}
+          isFirst={isFirst}
+          gstRegistered={!!gym.gstin}
+        />
       )}
       {formError && <p className="text-sm text-danger">{formError}</p>}
       <div className="flex justify-end">
@@ -246,26 +324,33 @@ function SellMembershipForm({
   );
 }
 
-/** What the member will be charged (GST invoice itself comes with billing). */
+/** The invoice total, computed exactly as the API will (same shared GST maths). */
 function PriceSummary({
   plan,
   discountPaise,
   isFirst,
+  gstRegistered,
 }: {
   plan: PlanDto;
   discountPaise: number;
   isFirst: boolean;
+  gstRegistered: boolean;
 }) {
-  const joining = isFirst ? plan.joiningFeePaise : 0;
-  const taxable = Math.max(0, plan.pricePaise - discountPaise) + joining;
-  const gst = taxPaise(taxable, plan.taxRateBps);
+  if (discountPaise > plan.pricePaise) return null;
+  const t = taxLines(
+    membershipChargeLines(plan, discountPaise, isFirst),
+    gstRegistered ? 'intra' : 'none',
+  );
+  const gst = t.cgstPaise + t.sgstPaise + t.igstPaise;
   return (
     <p className="rounded-md bg-muted px-3 py-2 text-sm">
       {formatINR(plan.pricePaise)}
       {discountPaise > 0 && ` − ${formatINR(discountPaise)} discount`}
-      {joining > 0 && ` + ${formatINR(joining)} joining fee`}
-      {` + ${formatINR(gst)} GST (${plan.taxRateBps / 100}%) = `}
-      <strong>{formatINR(taxable + gst)}</strong>
+      {isFirst && plan.joiningFeePaise > 0 && ` + ${formatINR(plan.joiningFeePaise)} joining fee`}
+      {gstRegistered
+        ? ` + ${formatINR(gst)} GST (${plan.taxRateBps / 100}%) = `
+        : ' (no GST: bill of supply) = '}
+      <strong>{formatINR(t.totalPaise)}</strong>
     </p>
   );
 }

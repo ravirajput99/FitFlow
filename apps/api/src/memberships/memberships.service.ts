@@ -1,6 +1,12 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@fitflow/db';
 import {
+  PERMISSIONS,
   addDays,
   daysBetween,
   fromDateOnly,
@@ -12,11 +18,14 @@ import {
   type MembershipFreeze,
   type MembershipListQuery,
   type Paginated,
+  type Permission,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
+import { currentContext } from '../common/request-context';
 import { fieldError } from '../common/zod';
+import { InvoicesService } from '../invoices/invoices.service';
 import { TenantDbService } from '../prisma/tenant-db.service';
-import { WITH_PLAN_NAME, toMembershipDto, type MembershipWithPlan } from './membership.mapper';
+import { MEMBERSHIP_INCLUDE, toMembershipDto, type MembershipWithPlan } from './membership.mapper';
 
 /** Start dates may be back- or forward-dated by up to a year (late entry, advance sale). */
 const MAX_START_OFFSET_DAYS = 366;
@@ -33,6 +42,7 @@ export class MembershipsService {
   constructor(
     private readonly db: TenantDbService,
     private readonly audit: AuditService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   async list(query: MembershipListQuery): Promise<Paginated<MembershipDto>> {
@@ -41,7 +51,7 @@ export class MembershipsService {
     const [rows, total] = await Promise.all([
       this.db.client.membership.findMany({
         where,
-        include: WITH_PLAN_NAME,
+        include: MEMBERSHIP_INCLUDE,
         orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -49,7 +59,7 @@ export class MembershipsService {
       this.db.client.membership.count({ where }),
     ]);
     return {
-      items: rows.map((m) => toMembershipDto(m, today)),
+      items: rows.map((m) => toDto(m, today)),
       page: query.page,
       pageSize: query.pageSize,
       total,
@@ -58,21 +68,30 @@ export class MembershipsService {
 
   async get(id: string): Promise<MembershipDto> {
     const today = await this.db.today();
-    const m = await this.db.client.membership.findFirst({ where: { id }, include: WITH_PLAN_NAME });
+    const m = await this.db.client.membership.findFirst({
+      where: { id },
+      include: MEMBERSHIP_INCLUDE,
+    });
     if (!m) throw new NotFoundException('Membership not found');
-    return toMembershipDto(m, today);
+    return toDto(m, today);
   }
 
-  /** Sells a plan. Without a start date it continues after the member's current membership. */
+  /**
+   * Sells a plan and issues its invoice in one transaction, optionally recording money taken
+   * at the counter. Without a start date it continues after the member's current membership.
+   */
   async create(input: MembershipCreate): Promise<MembershipDto> {
     const gymId = this.db.gymId;
     const today = await this.db.today();
+    if (input.payment && !callerCan(PERMISSIONS.BILLING_WRITE)) {
+      throw new ForbiddenException('Missing permission: billing.write');
+    }
 
     const created = await this.db.transaction(async (tx) => {
       // Both IDs come from the client: check they belong to this gym (FK checks skip RLS).
       const member = await tx.member.findFirst({
         where: { id: input.memberId, gymId, deletedAt: null },
-        select: { id: true },
+        select: { id: true, firstName: true, lastName: true, phone: true, address: true },
       });
       if (!member) throw fieldError('memberId', 'Member not found');
       await lockMember(tx, member.id);
@@ -122,15 +141,27 @@ export class MembershipsService {
           joiningFeePaise: history.length === 0 ? plan.joiningFeePaise : 0,
           notes: input.notes,
         },
-        include: WITH_PLAN_NAME,
       });
       await this.audit.record(
         { action: 'create', entity: 'Membership', entityId: membership.id, after: membership },
         tx,
       );
-      return membership;
+
+      const invoice = await this.invoices.issueForMembership(tx, {
+        today,
+        member,
+        membership,
+        plan,
+      });
+      if (input.payment) {
+        await this.invoices.addPayment(tx, invoice, input.payment, today, 'payment.amountPaise');
+      }
+      return tx.membership.findUniqueOrThrow({
+        where: { id: membership.id },
+        include: MEMBERSHIP_INCLUDE,
+      });
     });
-    return toMembershipDto(created, today);
+    return toDto(created, today);
   }
 
   /** Pauses a running membership from `fromDate` (default today). */
@@ -156,7 +187,7 @@ export class MembershipsService {
       return tx.membership.update({
         where: { id: m.id, gymId: m.gymId },
         data: { status: 'FROZEN', frozenFrom: fromDateOnly(from) },
-        include: WITH_PLAN_NAME,
+        include: MEMBERSHIP_INCLUDE,
       });
     });
   }
@@ -199,15 +230,27 @@ export class MembershipsService {
           frozenDays: { increment: days },
           endDate: fromDateOnly(addDays(toDateOnly(m.endDate), days)),
         },
-        include: WITH_PLAN_NAME,
+        include: MEMBERSHIP_INCLUDE,
       });
     });
   }
 
-  /** Cancels a membership. Refunds are handled by billing. */
+  /**
+   * Cancels a membership. An invoice with no payments yet is cancelled with it, which needs
+   * billing.refund like any invoice cancel. Money already paid stays (refunds: not yet built).
+   */
   async cancel(id: string, input: MembershipCancel): Promise<MembershipDto> {
     return this.change(id, 'cancel', async (tx, m) => {
       if (m.status === 'CANCELLED') throw new ConflictException('Already cancelled');
+      if (m.invoice?.status === 'UNPAID') {
+        if (!callerCan(PERMISSIONS.BILLING_REFUND)) {
+          throw new ForbiddenException(
+            'This membership has an unpaid invoice. An owner or manager must cancel it, so the invoice is cancelled too.',
+          );
+        }
+        const reason = `Membership cancelled: ${input.reason}`;
+        await this.invoices.cancelInTx(tx, m.invoice.id, m.gymId, reason);
+      }
       return tx.membership.update({
         where: { id: m.id, gymId: m.gymId },
         data: {
@@ -216,7 +259,7 @@ export class MembershipsService {
           cancelReason: input.reason,
           frozenFrom: null,
         },
-        include: WITH_PLAN_NAME,
+        include: MEMBERSHIP_INCLUDE,
       });
     });
   }
@@ -243,7 +286,7 @@ export class MembershipsService {
       // Re-read after taking the lock: another request may have just changed it.
       const before = await tx.membership.findFirstOrThrow({
         where: { id, gymId },
-        include: WITH_PLAN_NAME,
+        include: MEMBERSHIP_INCLUDE,
       });
       const updated = await fn(tx, before, today);
       await this.audit.record(
@@ -252,11 +295,20 @@ export class MembershipsService {
       );
       return updated;
     });
-    return toMembershipDto(after, today);
+    return toDto(after, today);
   }
+}
+
+const callerCan = (permission: Permission) =>
+  currentContext().permissions?.includes(permission) ?? false;
+
+/** Invoice amounts are billing data: hidden from roles without billing.read (e.g. trainers). */
+function toDto(m: MembershipWithPlan, today: string): MembershipDto {
+  const dto = toMembershipDto(m, today);
+  return callerCan(PERMISSIONS.BILLING_READ) ? dto : { ...dto, invoice: null };
 }
 
 /** Row lock on the member: serialises membership changes for one member. */
 async function lockMember(tx: Prisma.TransactionClient, memberId: string) {
-  await tx.$executeRaw`SELECT 1 FROM "Member" WHERE "id" = ${memberId} FOR UPDATE`;
+  await tx.$executeRaw`SELECT 1 FROM "Member" WHERE "id" = ${memberId} FOR NO KEY UPDATE`;
 }

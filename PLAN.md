@@ -87,10 +87,11 @@ shared schemas, API module with audit, e2e (RBAC + isolation), web pages.
    freeze/unfreeze (extends end date and shifts queued renewals), cancel. Status is derived
    from dates on read; the nightly job that stores EXPIRED comes with notifications (item 7).
    Validate that planId/memberId belong to the gym (FK checks bypass RLS).
-4. **Billing.** `Invoice`, `InvoiceItem`, `Payment`, `Refund`. GST split: CGST+SGST when the
-   gym's state equals the place of supply, otherwise IGST. Gap-free invoice numbers per gym
-   per financial year (row-locked counter). Part payments, dues, PDF receipts (S3).
-   Razorpay payment links + webhook (verify signature, idempotent). Refunds need `billing.refund`.
+4. ✅ **Billing (first version).** Every membership sale issues a GST invoice (CGST+SGST; bill of
+   supply without GST when the gym has no GSTIN), gap-free numbers per financial year
+   (`INV/26-27/0001`), part payments (cash/UPI/card/bank), dues list, printable invoice page,
+   cancel unpaid invoices (`billing.refund`). **Not yet:** Razorpay payment links + webhook,
+   PDF receipts on S3, refunds/credit notes, voiding a mistaken payment, IGST/other places of supply.
 5. **Attendance.** Manual check-in at the front desk, QR check-in (signed, short-lived token),
    block when the membership is expired or dues are pending (configurable), live "in gym" count.
 6. **Enquiries / leads.** `Lead`, `LeadFollowUp`, status pipeline, follow-up reminders, convert a lead to a member.

@@ -276,16 +276,18 @@ describe('Front desk: settings, plans, memberships', () => {
         .post('/v1/memberships', { memberId, planId: plan.id })
         .expect(201);
       await as(frontDesk).post(`/v1/memberships/${m.body.id}/cancel`, {}).expect(400);
-      const cancelled = await as(frontDesk)
+      // It has an unpaid invoice, so only an owner/manager may cancel (the invoice goes too).
+      await as(frontDesk)
+        .post(`/v1/memberships/${m.body.id}/cancel`, { reason: 'Moved city' })
+        .expect(403);
+      const cancelled = await as(owner)
         .post(`/v1/memberships/${m.body.id}/cancel`, { reason: 'Moved city' })
         .expect(200);
       expect(cancelled.body).toMatchObject({
         displayStatus: 'CANCELLED',
         cancelReason: 'Moved city',
       });
-      await as(frontDesk)
-        .post(`/v1/memberships/${m.body.id}/cancel`, { reason: 'Again' })
-        .expect(409);
+      await as(owner).post(`/v1/memberships/${m.body.id}/cancel`, { reason: 'Again' }).expect(409);
 
       // A cancelled membership no longer blocks those dates.
       await as(frontDesk).post('/v1/memberships', { memberId, planId: plan.id }).expect(201);

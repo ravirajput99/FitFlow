@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { emptyToUndefined, isoDateSchema, paginationQuerySchema, paiseSchema } from './common';
+import { paymentCreateSchema, type InvoiceStatus } from './invoice';
 
 /** Stored status. "Upcoming" and "expired" are also derived from the dates (see below). */
 export const MEMBERSHIP_STATUSES = ['ACTIVE', 'FROZEN', 'EXPIRED', 'CANCELLED'] as const;
@@ -28,6 +29,8 @@ export const membershipCreateSchema = z.object({
   startDate: z.preprocess(emptyToUndefined, isoDateSchema.optional()),
   discountPaise: paiseSchema.default(0),
   notes: optionalText(300),
+  /** Money collected at the counter with the sale; omit to bill only. */
+  payment: paymentCreateSchema.omit({ paidOn: true }).optional(),
 });
 export type MembershipCreateInput = z.input<typeof membershipCreateSchema>;
 export type MembershipCreate = z.output<typeof membershipCreateSchema>;
@@ -68,6 +71,14 @@ export interface MembershipDto {
   cancelReason: string | null;
   notes: string | null;
   createdAt: string;
+  /** The invoice issued with the sale (none for memberships sold before billing existed). */
+  invoice: {
+    id: string;
+    number: string;
+    status: InvoiceStatus;
+    totalPaise: number;
+    paidPaise: number;
+  } | null;
 }
 
 /** Compact form shown in the members list. */

@@ -1,8 +1,9 @@
 # CLAUDE.md
 
 Guidance for Claude Code (and humans) working in this repo. Read this first, then
-[PLAN.md](PLAN.md) for the product scope and what to build next, and
-[docs/SECURITY.md](docs/SECURITY.md) before touching auth, tenancy or the web proxy.
+[PLAN.md](PLAN.md) for the product scope and what to build next,
+[FEATURES.md](FEATURES.md) for what has shipped in which phase and commit (and what was
+deferred), and [docs/SECURITY.md](docs/SECURITY.md) before touching auth, tenancy or the web proxy.
 
 ## What this is
 
@@ -12,7 +13,8 @@ gym's data is isolated from every other gym's. India-first: INR in paise, GST, R
 WhatsApp + SMS (MSG91), +91 mobile numbers.
 
 **Status:** Phase 0 (foundation) is done. Phase 1 (front desk) is in progress: settings,
-branches, plans and memberships are built; billing is next. See PLAN.md.
+branches, plans, memberships and billing (GST invoices, payments, dues) are built;
+attendance is next. See PLAN.md.
 
 ## Stack (pinned versions, do not bump majors casually)
 
@@ -75,13 +77,14 @@ apps/api/src/                    NestJS API (all routes under /v1, except /healt
   members/                       REFERENCE MODULE: copy this for every new gym-scoped feature
   gym/                           GET/PATCH /gym (profile, GST, invoice prefix), /branches
   plans/                         plan CRUD (deactivate, never delete)
-  memberships/                   sell/renew, freeze/unfreeze, cancel; member row lock; derived status
+  memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock
+  invoices/                      GST invoices (gap-free numbers via Gym row lock), payments, cancel
   health/                        GET /health (DB ping)
-apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk
+apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing
 apps/web/src/
   middleware.ts                  redirects to /login when there is no session cookie
   app/login/page.tsx             staff login
-  app/(app)/                     signed-in area: dashboard, members list/new/[id], plans list/new/[id], settings
+  app/(app)/                     signed-in area: dashboard, members, plans, settings, billing list + printable invoice [id]
   app/api/auth/{login,logout}    BFF: sets/clears httpOnly cookies ff_at / ff_rt
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
@@ -94,7 +97,7 @@ apps/web/src/
   components/memberships-card.tsx  member page: history, sell/renew with GST preview, freeze/cancel
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
-  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on
+  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address
   prisma/seed.ts                 idempotent demo data
   src/tenancy.ts                 forTenant / tenantTransaction / asSystem / systemTransaction, TENANT_MODELS
   src/provision.ts               provisionGym(): gym + system roles + main branch + owner
@@ -105,7 +108,8 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   phone.ts                       normalizeIndianMobile → +91XXXXXXXXXX
   dates.ts                       date-only helpers: todayIn(tz), addDays, daysBetween, to/fromDateOnly
   money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
-  schemas/{common,auth,member,gym,plan,membership}.ts  Zod schemas + DTOs (single source of validation)
+  billing.ts                     taxLines (CGST/SGST, IGST, none), membershipChargeLines, financialYear, invoiceNumber
+  schemas/{common,auth,member,gym,plan,membership,invoice}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
 infra/                           docker-compose (dev only), postgres/init.sql (creates non-superuser role)
@@ -127,6 +131,9 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   Superusers and BYPASSRLS roles silently skip RLS; the API warns at startup.
 - `PrismaService.system` / `systemTransaction` bypass RLS. Use them only for auth lookups,
   provisioning, super-admin and background jobs. Never in normal gym feature code.
+- **Row locks:** use `SELECT 1 … FOR NO KEY UPDATE` (see `lockMember`, `lockInvoice`), never
+  `FOR UPDATE`: inserts in the same transactions take FK key-share locks on those rows, and
+  `FOR UPDATE` deadlocks two parallel requests. Lock order: Member, then Gym, then Invoice.
 - **Foreign-key checks bypass RLS.** If a request supplies an ID of another record
   (branchId, planId, memberId…), verify it belongs to the caller's gym with the tenant client
   first (see `assertBranch` in `members.service.ts`).
@@ -172,6 +179,12 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 - Member codes (`M0001`…) are allocated with a row lock on `Gym.nextMemberNumber` inside a transaction.
 - Dates of birth etc. are date-only strings (`YYYY-MM-DD`) in DTOs. "Today" is the gym's date
   (`db.today()`, Asia/Kolkata by default), never the server's. Use the helpers in `dates.ts`.
+- Invoices: issued only with a membership sale, in its transaction. Numbers `INV/26-27/0001`
+  (GST caps them at 16 chars, so prefixes are max 4), gap-free per financial year (Apr–Mar).
+  Seller/buyer details are copied at issue; never delete or edit an invoice, cancel it (unpaid
+  only, `billing.refund`). Cancelling a membership cancels its unpaid invoice too, so it
+  needs `billing.refund` then. Membership responses hide `invoice` without `billing.read`. No GSTIN = bill of supply without tax. Always compute GST with
+  `taxLines()` from shared so the web preview and the invoice agree.
 - Membership dates are inclusive (a 30-day plan from the 1st ends on the 30th). Stored status
   is ACTIVE/FROZEN/EXPIRED/CANCELLED; UPCOMING/EXPIRED are also derived from dates on read.
 
@@ -209,6 +222,10 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 - Keep changes scoped to the task, and follow the members module's patterns.
 - Don't commit or push unless asked. Branch off `main` first.
 - Update PLAN.md status when a module ships, and this file when structure or rules change.
+- Every slice updates [FEATURES.md](FEATURES.md) in the same commit: move its items from
+  Upcoming → In progress → Shipped, add the commit hash and branch (amend the hash in a
+  follow-up if needed, since a commit can't contain its own hash), and list anything deferred
+  with ⏸.
 - Shell `for` loops and other commands with long output: send the output to a temp file
   outside the repo (e.g. `> /tmp/fitflow-<task>.log 2>&1`), then show only the lines that
   matter (`grep`, `tail -n`, `head -n`). Don't print whole files or logs into the conversation.

@@ -10,6 +10,7 @@ See [the roadmap](#roadmap) for what comes next.
 
 **Docs:** [CLAUDE.md](CLAUDE.md) (code map, architecture rules, how to add a module) ·
 [PLAN.md](PLAN.md) (full product plan and phase status) ·
+[FEATURES.md](FEATURES.md) (what shipped in which phase and commit) ·
 [docs/SECURITY.md](docs/SECURITY.md) (security controls and production checklist).
 
 ## Repository layout

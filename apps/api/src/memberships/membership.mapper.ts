@@ -7,10 +7,19 @@ import {
   type MembershipSummary,
 } from '@fitflow/shared';
 
-export type MembershipWithPlan = Membership & { plan: { name: string } };
+export type MembershipWithPlan = Membership & {
+  plan: { name: string };
+  invoice?: MembershipDto['invoice'];
+};
 
-/** Prisma `include` that every membership read uses. */
+/** Prisma `include` for summaries (members list). */
 export const WITH_PLAN_NAME = { plan: { select: { name: true } } } as const;
+
+/** Prisma `include` for full membership reads: plan name + the invoice issued with the sale. */
+export const MEMBERSHIP_INCLUDE = {
+  ...WITH_PLAN_NAME,
+  invoice: { select: { id: true, number: true, status: true, totalPaise: true, paidPaise: true } },
+} as const;
 
 function dates(m: Membership, today: string) {
   const startDate = toDateOnly(m.startDate);
@@ -41,6 +50,7 @@ export function toMembershipDto(m: MembershipWithPlan, today: string): Membershi
     cancelReason: m.cancelReason,
     notes: m.notes,
     createdAt: m.createdAt.toISOString(),
+    invoice: m.invoice ?? null,
   };
 }
 
