@@ -76,7 +76,7 @@ Commit `03f18c1` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Phase 1, slice 2: GST billing (first version)
 
-Commit: pending (recorded in the follow-up commit) on `phase-1-front-desk`.
+Commit `f3c24ba` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 - **Invoices with every sale:** each membership sale issues a GST invoice in the same
   transaction, with CGST + SGST per line.
