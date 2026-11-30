@@ -112,7 +112,7 @@ Commit `f3c24ba` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Audit fixes (whole-repo audit after slice 2)
 
-Commit: pending (recorded in the follow-up commit) on `phase-1-front-desk`.
+Commit `3780669` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 - **Sessions survive API hiccups:** the web server only logs a user out when the API rejects
   their refresh token. A deploy, network error or 429 now answers 502 and keeps the session.
