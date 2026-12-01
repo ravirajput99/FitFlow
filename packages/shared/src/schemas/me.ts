@@ -6,6 +6,8 @@ export interface MemberHomeDto {
   gym: { name: string; openingHours: string | null };
   /** Running or frozen, else the next one, else the last one; null if never bought a plan. */
   membership: MembershipDto | null;
+  /** Personal-training packages still running, with sessions used. */
+  ptPackages: MembershipDto[];
   duePaise: number;
   trainerName: string | null;
   lastCheckInAt: string | null;

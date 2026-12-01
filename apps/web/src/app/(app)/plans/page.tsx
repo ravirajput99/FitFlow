@@ -92,7 +92,12 @@ export default function PlansPage() {
                   )}
                   {p.description && <p className="text-xs text-fg-muted">{p.description}</p>}
                 </td>
-                <td className="px-4 py-3 whitespace-nowrap">{p.durationDays} days</td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  {p.durationDays} days
+                  {p.kind === 'PT' && (
+                    <span className="block text-xs text-fg-muted">PT · {p.sessions} sessions</span>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-right tabular-nums">{formatINR(p.pricePaise)}</td>
                 <td className="px-4 py-3 text-right tabular-nums">
                   {p.joiningFeePaise ? formatINR(p.joiningFeePaise) : '—'}

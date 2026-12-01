@@ -4,6 +4,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { AttendanceModule } from './attendance/attendance.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { ClassesModule } from './classes/classes.module';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { env } from './config/env';
 import { GymModule } from './gym/gym.module';
@@ -37,6 +38,7 @@ import { TrainingModule } from './training/training.module';
     JobsModule,
     StaffModule,
     TrainingModule,
+    ClassesModule,
     MeModule,
   ],
   controllers: [HealthController],

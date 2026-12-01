@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { GST_RATES_BPS } from '../money';
 import { optionalField as optional, paiseSchema, type FieldMode } from './common';
 
+/** MEMBERSHIP = gym access for a period. PT = personal-training package (a number of sessions). */
+export const PLAN_KINDS = ['MEMBERSHIP', 'PT'] as const;
+export type PlanKind = (typeof PLAN_KINDS)[number];
+
 /** Services Accounting Code for gyms / fitness centres. */
 export const GYM_SAC_CODE = '999723';
 
@@ -24,17 +28,29 @@ function planFields(mode: FieldMode) {
       .string()
       .trim()
       .regex(/^\d{4,8}$/, 'SAC code is 4 to 8 digits'),
+    /** PT plans only: sessions in the package. */
+    sessions: optional(z.coerce.number().int('Whole sessions').min(1).max(500), mode),
     isActive: z.boolean(),
   };
 }
 
-export const planCreateSchema = z.object({
-  ...planFields('create'),
-  joiningFeePaise: paiseSchema.default(0),
-  taxRateBps: planFields('create').taxRateBps.default(1800),
-  sacCode: planFields('create').sacCode.default(GYM_SAC_CODE),
-  isActive: z.boolean().default(true),
-});
+const ptNeedsSessions = {
+  message: 'How many sessions are in the package?',
+  path: ['sessions'],
+};
+
+export const planCreateSchema = z
+  .object({
+    ...planFields('create'),
+    /** Fixed once created: memberships already sold depend on it. */
+    kind: z.enum(PLAN_KINDS).default('MEMBERSHIP'),
+    joiningFeePaise: paiseSchema.default(0),
+    taxRateBps: planFields('create').taxRateBps.default(1800),
+    sacCode: planFields('create').sacCode.default(GYM_SAC_CODE),
+    isActive: z.boolean().default(true),
+  })
+  .refine((p) => p.kind !== 'PT' || !!p.sessions, ptNeedsSessions)
+  .transform((p) => (p.kind === 'PT' ? p : { ...p, sessions: undefined }));
 export type PlanCreate = z.output<typeof planCreateSchema>;
 
 /** Raw fields, not planCreateSchema.partial(): Zod 4 would re-apply the defaults on PATCH. */
@@ -49,6 +65,9 @@ export type PlanListQuery = z.output<typeof planListQuerySchema>;
 
 export interface PlanDto {
   id: string;
+  kind: PlanKind;
+  /** PT plans: sessions in the package; null for memberships. */
+  sessions: number | null;
   name: string;
   description: string | null;
   durationDays: number;

@@ -114,8 +114,9 @@ shared schemas, API module with audit, e2e (RBAC + isolation), web pages.
    member, exercise library, workout/diet templates and per-member plans, body measurements,
    member-app API (`/v1/me/*`) with a signed check-in QR. **Not yet:** progress photos,
    charts, members logging workouts.
-2. **Classes and PT (slice 2).** Weekly class timetable, booking with capacity and waitlist;
-   PT packages sold like plans (sessions + trainer) and session logging.
+2. ✅ **Classes and PT (slice 2).** Weekly class timetable, booking with capacity and
+   waitlist; PT packages sold like plans (sessions + trainer) and session logging. **Not
+   yet:** class attendance, waitlist notifications, trainer commission.
 3. **Expo app (slice 3).** One app: members (status, QR, plans, progress, classes) and trainers
    (clients, plans, measurements, PT sessions). **Not yet:** pay/renew in the app (Razorpay),
    push notifications.

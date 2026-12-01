@@ -185,9 +185,29 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`, branched off
 - ⏸ **Deferred:** progress photos (need file storage), charts beyond the weight change,
   members logging their own workouts, exercise images.
 
+### Phase 2, slice 2: Classes and personal training
+
+Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
+
+- **Classes:** weekly timetable (days, start time, length, places, trainer). Staff book a
+  member into a day's session; when it is full the booking joins the waitlist, and a cancel
+  moves the longest-waiting member up. Bookings for one class are serialised by a row lock.
+  Only members with a running gym membership on that day can book, from today up to 7 days
+  ahead, and not after the class has started.
+- **Member app API:** `/v1/me/classes` (the day's sessions with your booking), book, cancel
+  (only your own bookings).
+- **Personal-training packages:** a plan can be a PT package (a number of sessions). It is
+  sold like a membership, with an invoice, and needs a trainer. It runs next to the gym
+  membership and never decides entry, renewals or the "active members" count. Trainers log
+  and undo sessions; the package can't be used past its sessions or dates.
+  `/v1/me/home` lists the member's running PT packages.
+- **Web:** Classes page (day view with rosters and booking, timetable editor); PT type on
+  plans; trainer, sessions used, "Log a session today" and undo on the member page.
+- ⏸ **Deferred:** class attendance marking, telling a waitlisted member they got a place,
+  trainer commission, recurring PT schedules.
+
 ## 🔨 In progress
 
-- **Phase 2, slice 2:** classes (timetable, booking, waitlist) and personal-training packages.
 - **Phase 2, slice 3:** the Expo app for members and trainers.
 
 ## ⏭ Upcoming

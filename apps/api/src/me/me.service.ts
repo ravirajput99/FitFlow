@@ -1,5 +1,8 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
+  fromDateOnly,
+  type ClassBookingDto,
+  type ClassSessionDto,
   type CheckInCodeDto,
   type MeasurementDto,
   type MemberHomeDto,
@@ -9,8 +12,9 @@ import { issueCheckInCode } from '../attendance/check-in-code';
 import { currentContext } from '../common/request-context';
 import { env } from '../config/env';
 import { memberDuePaise } from '../invoices/dues';
+import { ClassesService } from '../classes/classes.service';
 import {
-  WITH_PLAN_NAME,
+  MEMBERSHIP_INCLUDE,
   pickCurrentMembership,
   toMembershipDto,
 } from '../memberships/membership.mapper';
@@ -28,6 +32,7 @@ export class MeService {
     private readonly db: TenantDbService,
     private readonly programs: ProgramsService,
     private readonly measurements: MeasurementsService,
+    private readonly classes: ClassesService,
   ) {}
 
   /** The caller's own member record; staff logins get 403. */
@@ -43,12 +48,22 @@ export class MeService {
   async home(): Promise<MemberHomeDto> {
     const member = await this.member();
     const today = await this.db.today();
-    const [memberships, duePaise, lastCheckIn, gym] = await Promise.all([
+    const [memberships, ptPackages, duePaise, lastCheckIn, gym] = await Promise.all([
       this.db.client.membership.findMany({
-        where: { memberId: member.id, status: { not: 'CANCELLED' } },
+        where: { memberId: member.id, status: { not: 'CANCELLED' }, plan: { kind: 'MEMBERSHIP' } },
         orderBy: { startDate: 'desc' },
         take: 10,
-        include: WITH_PLAN_NAME,
+        include: MEMBERSHIP_INCLUDE,
+      }),
+      this.db.client.membership.findMany({
+        where: {
+          memberId: member.id,
+          status: { in: ['ACTIVE', 'FROZEN'] },
+          plan: { kind: 'PT' },
+          endDate: { gte: fromDateOnly(today) },
+        },
+        orderBy: { endDate: 'asc' },
+        include: MEMBERSHIP_INCLUDE,
       }),
       memberDuePaise(this.db.client, member.id),
       this.db.client.checkIn.findFirst({
@@ -71,7 +86,9 @@ export class MeService {
         phone: member.phone,
       },
       gym,
+      // Members see their own invoice summary: they are the buyer.
       membership: row ? toMembershipDto(row, today) : null,
+      ptPackages: ptPackages.map((p) => toMembershipDto(p, today)),
       duePaise,
       trainerName: member.trainer?.name ?? null,
       lastCheckInAt: lastCheckIn?.createdAt.toISOString() ?? null,
@@ -84,6 +101,18 @@ export class MeService {
 
   async progress(): Promise<MeasurementDto[]> {
     return this.measurements.list((await this.member()).id);
+  }
+
+  async classSchedule(date?: string): Promise<ClassSessionDto[]> {
+    return this.classes.schedule(date, (await this.member()).id);
+  }
+
+  async bookClass(classId: string, date: string): Promise<ClassBookingDto> {
+    return this.classes.book(classId, (await this.member()).id, date);
+  }
+
+  async cancelBooking(bookingId: string): Promise<ClassBookingDto> {
+    return this.classes.cancel(bookingId, (await this.member()).id);
   }
 
   async checkInCode(): Promise<CheckInCodeDto> {

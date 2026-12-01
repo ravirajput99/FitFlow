@@ -2,7 +2,7 @@ import type { Prisma } from '@fitflow/db';
 import { fromDateOnly, toDateOnly, type ExpiringMembershipDto } from '@fitflow/shared';
 
 /**
- * Memberships ending between `from` and `to` (inclusive) for which no later membership has
+ * Gym memberships (not PT packages) ending between `from` and `to` (inclusive) for which no later membership has
  * been sold: the people to call about renewing. Used by the dashboard and the reminders job.
  */
 export async function expiringWithoutRenewal(
@@ -15,6 +15,7 @@ export async function expiringWithoutRenewal(
     where: {
       gymId,
       status: 'ACTIVE',
+      plan: { kind: 'MEMBERSHIP' },
       endDate: { gte: fromDateOnly(from), lte: fromDateOnly(to) },
       member: { deletedAt: null },
     },
@@ -31,6 +32,7 @@ export async function expiringWithoutRenewal(
       gymId,
       memberId: { in: ending.map((m) => m.memberId) },
       status: { not: 'CANCELLED' },
+      plan: { kind: 'MEMBERSHIP' },
       startDate: { gt: fromDateOnly(from) },
     },
     select: { memberId: true, startDate: true },

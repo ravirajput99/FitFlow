@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   PERMISSIONS,
@@ -6,12 +16,15 @@ import {
   membershipCreateSchema,
   membershipFreezeSchema,
   membershipListQuerySchema,
+  ptSessionCreateSchema,
   type MembershipCancel,
   type MembershipCreate,
   type MembershipDto,
   type MembershipFreeze,
   type MembershipListQuery,
   type Paginated,
+  type PtSessionCreate,
+  type PtSessionDto,
 } from '@fitflow/shared';
 import { RequirePermissions } from '../auth/decorators';
 import { ApiZodBody, ApiZodQuery, ZodPipe } from '../common/zod';
@@ -74,5 +87,28 @@ export class MembershipsController {
     @Body(new ZodPipe(membershipCancelSchema)) body: MembershipCancel,
   ): Promise<MembershipDto> {
     return this.memberships.cancel(id, body);
+  }
+
+  @Get(':id/sessions')
+  @RequirePermissions(PERMISSIONS.MEMBERSHIPS_READ)
+  ptSessions(@Param('id') id: string): Promise<PtSessionDto[]> {
+    return this.memberships.ptSessions(id);
+  }
+
+  /** Personal-training sessions are logged by trainers (training.write). */
+  @Post(':id/sessions')
+  @RequirePermissions(PERMISSIONS.TRAINING_WRITE)
+  @ApiZodBody(ptSessionCreateSchema)
+  logPtSession(
+    @Param('id') id: string,
+    @Body(new ZodPipe(ptSessionCreateSchema)) body: PtSessionCreate,
+  ): Promise<MembershipDto> {
+    return this.memberships.logPtSession(id, body);
+  }
+
+  @Delete('sessions/:sessionId')
+  @RequirePermissions(PERMISSIONS.TRAINING_WRITE)
+  removePtSession(@Param('sessionId') sessionId: string): Promise<MembershipDto> {
+    return this.memberships.removePtSession(sessionId);
   }
 }

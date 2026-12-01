@@ -10,8 +10,8 @@ import {
   type Paginated,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
-import { fieldError } from '../common/zod';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { assertActiveTrainer } from '../staff/trainers';
 import { WITH_PLAN_NAME, pickCurrentMembership } from '../memberships/membership.mapper';
 import { toMemberDto } from './member.mapper';
 
@@ -55,7 +55,11 @@ export class MembersService {
         // (or frozen) today, or the most recent past one.
         include: {
           memberships: {
-            where: { status: { not: 'CANCELLED' }, startDate: { lte: today } },
+            where: {
+              status: { not: 'CANCELLED' },
+              plan: { kind: 'MEMBERSHIP' },
+              startDate: { lte: today },
+            },
             orderBy: { startDate: 'desc' },
             take: 1,
             include: WITH_PLAN_NAME,
@@ -69,6 +73,7 @@ export class MembersService {
       where: {
         memberId: { in: items.map((m) => m.id) },
         status: { not: 'CANCELLED' },
+        plan: { kind: 'MEMBERSHIP' },
         startDate: { gt: today },
       },
       orderBy: { startDate: 'asc' },
@@ -242,12 +247,7 @@ export class MembersService {
       const branch = await this.db.client.branch.findFirst({ where: { id: input.branchId } });
       if (!branch) throw new BadRequestException('Unknown branch');
     }
-    if (input.trainerId) {
-      const trainer = await this.db.client.user.findFirst({
-        where: { id: input.trainerId, isActive: true, role: { key: 'TRAINER' } },
-      });
-      if (!trainer) throw fieldError('trainerId', 'Pick an active trainer');
-    }
+    if (input.trainerId) await assertActiveTrainer(this.db.client, input.trainerId);
   }
 
   /** Maps validated input to Prisma fields (undefined = leave unchanged, null = clear). */

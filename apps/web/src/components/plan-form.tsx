@@ -3,10 +3,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   GST_RATES_BPS,
   GYM_SAC_CODE,
+  PLAN_KINDS,
   paiseToRupees,
   planUpdateSchema,
   rupeesSchema,
@@ -22,6 +23,8 @@ import { applyServerErrors } from '@/lib/form-errors';
 const planFormSchema = planUpdateSchema.extend({
   pricePaise: rupeesSchema,
   joiningFeePaise: rupeesSchema,
+  /** Create only. On edit the select is disabled (so not sent): a plan's kind never changes. */
+  kind: z.enum(PLAN_KINDS).optional(),
 });
 type FormInput = z.input<typeof planFormSchema>;
 export type PlanFormValues = z.output<typeof planFormSchema>;
@@ -36,6 +39,8 @@ function toDefaults(plan?: PlanDto): FormInput {
     taxRateBps: String(plan?.taxRateBps ?? 1800),
     sacCode: plan?.sacCode ?? GYM_SAC_CODE,
     isActive: plan?.isActive ?? true,
+    kind: plan?.kind ?? 'MEMBERSHIP',
+    sessions: plan?.sessions ? String(plan.sessions) : '',
   };
 }
 
@@ -53,6 +58,7 @@ export function PlanForm({
     register,
     handleSubmit,
     setError,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormInput, unknown, PlanFormValues>({
     resolver: zodResolver(planFormSchema),
@@ -75,6 +81,34 @@ export function PlanForm({
           <Field id="name" label="Plan name *" error={errors.name?.message}>
             <Input id="name" aria-invalid={!!errors.name} {...register('name')} />
           </Field>
+          <Field
+            id="kind"
+            label="Type"
+            hint={plan ? 'Fixed once the plan exists' : undefined}
+            error={errors.kind?.message}
+          >
+            <Select id="kind" disabled={!!plan} {...register('kind')}>
+              <option value="MEMBERSHIP">Gym membership</option>
+              <option value="PT">Personal-training package</option>
+            </Select>
+          </Field>
+          {watch('kind') === 'PT' && (
+            <Field
+              id="sessions"
+              label="Sessions in the package *"
+              hint="Use them within the duration below"
+              error={errors.sessions?.message}
+            >
+              <Input
+                id="sessions"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                aria-invalid={!!errors.sessions}
+                {...register('sessions')}
+              />
+            </Field>
+          )}
           <Field
             id="durationDays"
             label="Duration (days) *"

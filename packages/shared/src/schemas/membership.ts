@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { emptyToUndefined, isoDateSchema, paginationQuerySchema, paiseSchema } from './common';
 import { paymentCreateSchema, type InvoiceStatus } from './invoice';
+import type { PlanKind } from './plan';
 
 /** Stored status. "Upcoming" and "expired" are also derived from the dates (see below). */
 export const MEMBERSHIP_STATUSES = ['ACTIVE', 'FROZEN', 'EXPIRED', 'CANCELLED'] as const;
@@ -28,6 +29,8 @@ export const membershipCreateSchema = z.object({
   /** Omit to start automatically: the day after the current membership ends, else today. */
   startDate: z.preprocess(emptyToUndefined, isoDateSchema.optional()),
   discountPaise: paiseSchema.default(0),
+  /** Required for PT packages: who trains the member. */
+  trainerId: z.preprocess(emptyToUndefined, z.string().max(40).optional()),
   notes: optionalText(300),
   /** Money collected at the counter with the sale; omit to bill only. */
   payment: paymentCreateSchema.omit({ paidOn: true }).optional(),
@@ -47,14 +50,25 @@ export type MembershipCancel = z.output<typeof membershipCancelSchema>;
 
 export const membershipListQuerySchema = paginationQuerySchema.extend({
   memberId: z.preprocess(emptyToUndefined, z.string().max(40).optional()),
+  /** A trainer's PT clients (the trainer app). */
+  trainerId: z.preprocess(emptyToUndefined, z.string().max(40).optional()),
+  /** "running": not cancelled and not yet ended (gym date). */
+  status: z.preprocess(emptyToUndefined, z.enum(['running']).optional()),
 });
 export type MembershipListQuery = z.output<typeof membershipListQuerySchema>;
 
 export interface MembershipDto {
   id: string;
   memberId: string;
+  memberName: string;
   planId: string;
   planName: string;
+  planKind: PlanKind;
+  /** PT packages: trainer, sessions bought and used. */
+  trainerId: string | null;
+  trainerName: string | null;
+  sessions: number | null;
+  sessionsUsed: number;
   startDate: string;
   endDate: string;
   status: MembershipStatus;
@@ -87,4 +101,20 @@ export interface MembershipSummary {
   startDate: string;
   endDate: string;
   displayStatus: MembershipDisplayStatus;
+}
+
+export const ptSessionCreateSchema = z.object({
+  /** Defaults to today (gym time zone). */
+  date: z.preprocess(emptyToUndefined, isoDateSchema.optional()),
+  notes: optionalText(200),
+});
+export type PtSessionCreate = z.output<typeof ptSessionCreateSchema>;
+
+export interface PtSessionDto {
+  id: string;
+  membershipId: string;
+  date: string;
+  notes: string | null;
+  loggedByName: string | null;
+  createdAt: string;
 }

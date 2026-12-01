@@ -78,24 +78,25 @@ apps/api/src/                    NestJS API (all routes under /v1, except /healt
   members/                       REFERENCE MODULE: copy this for every new gym-scoped feature
   gym/                           GET/PATCH /gym (profile, GST, invoice prefix), /branches
   plans/                         plan CRUD (deactivate, never delete)
-  memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock
+  memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock; PT packages + sessions
   invoices/                      GST invoices (gap-free numbers via Gym row lock), payments, cancel
   attendance/                    check-in by member code / mobile; refuses without a running membership
   leads/                         enquiries, follow-ups, convert to member (MembersService.createInTx)
   reports/                       owner summary + payments CSV export (`reports.read`)
   staff/                         staff logins (add, switch off, reset password), trainer picker
   training/                      exercise library, workout/diet programs (templates + per member), measurements
+  classes/                       weekly classes, day schedule, bookings + waitlist (row lock on GymClass)
   me/                            member-app self-service (/v1/me/*): only the caller's own member, never an ID from the client
   attendance/check-in-code.ts    signed, 2-minute check-in QR for the member app
   jobs/daily-jobs.service.ts     hourly: expire memberships, queue (per gym) + send reminders
   notifications/                 `MessageSender` (login codes + reminders); `LogMessageSender` in dev
   health/                        GET /health (DB ping)
-apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing, front-desk-ops, training
+apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing, front-desk-ops, training, classes-pt
 apps/web/src/
   middleware.ts                  redirects to /login when there is no session cookie
   app/login/page.tsx             staff login
   app/(app)/                     signed-in area: dashboard (owner summary + CSV export), members (+ import), plans, settings, billing,
-                                 attendance, enquiries, training (+ programs/new|[id]), staff
+                                 attendance, enquiries, classes, training (+ programs/new|[id]), staff
   app/api/auth/{login,logout}    BFF: sets/clears httpOnly cookies ff_at / ff_rt
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
@@ -110,7 +111,7 @@ apps/web/src/
   components/training-cards.tsx  member page: current plans, progress table + entry form
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
-  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls), *_training(+_rls, which also grants Phase 2 permissions to existing roles)
+  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls), *_training(+_rls, which also grants Phase 2 permissions to existing roles), *_classes_pt(+_rls)
   prisma/seed.ts                 idempotent demo data
   src/tenancy.ts                 forTenant / tenantTransaction / asSystem / systemTransaction, TENANT_MODELS
   src/provision.ts               provisionGym(): gym + system roles + main branch + owner
@@ -123,7 +124,7 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
   billing.ts                     taxLines (CGST/SGST, IGST, none), membershipChargeLines, financialYear, invoiceNumber
   csv.ts                         parseCsv, toCsv (formula-safe), membersFromCsv (import column mapping)
-  schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report,staff,training,me}.ts  Zod schemas + DTOs (single source of validation)
+  schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report,staff,training,classes,me}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
 infra/                           docker-compose (dev only), postgres/init.sql (creates non-superuser role)
@@ -199,6 +200,9 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   only, `billing.refund`). Cancelling a membership cancels its unpaid invoice too, so it
   needs `billing.refund` then. Membership responses hide `invoice` without `billing.read`. No GSTIN = bill of supply without tax. Always compute GST with
   `taxLines()` from shared so the web preview and the invoice agree.
+- Plans have a `kind`: MEMBERSHIP (gym access) or PT (personal-training package with
+  `sessions` and a trainer). Anything about gym access, renewals or "active members" must
+  filter `plan: { kind: 'MEMBERSHIP' }`: a PT package runs next to the membership.
 - Membership dates are inclusive (a 30-day plan from the 1st ends on the 30th). Stored status
   is ACTIVE/FROZEN/EXPIRED/CANCELLED; UPCOMING/EXPIRED are also derived from dates on read.
 

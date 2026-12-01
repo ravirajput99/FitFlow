@@ -2,6 +2,7 @@
 
 import {
   CalendarCheck,
+  CalendarDays,
   ClipboardList,
   CreditCard,
   Dumbbell,
@@ -46,6 +47,7 @@ const NAV: NavItem[] = [
     icon: MessageSquare,
     permission: PERMISSIONS.LEADS_READ,
   },
+  { href: '/classes', label: 'Classes', icon: CalendarDays, permission: PERMISSIONS.CLASSES_READ },
   {
     href: '/training',
     label: 'Training',

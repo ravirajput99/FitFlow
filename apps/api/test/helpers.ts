@@ -92,3 +92,18 @@ export async function deleteGyms(prisma: PrismaClient, gyms: TestGym[]) {
 export function randomMobile(): string {
   return `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
 }
+
+/** Logs in through the app's OTP flow; null if no code was sent or it was refused. */
+export async function otpLogin(
+  app: INestApplication,
+  sender: CapturingSender,
+  gymSlug: string,
+  phone: string,
+): Promise<LoginResponse | null> {
+  const http = () => request(app.getHttpServer());
+  await http().post('/v1/auth/otp/request').send({ gymSlug, phone }).expect(202);
+  const code = sender.codes.get(`+91${phone}`);
+  if (!code) return null;
+  const res = await http().post('/v1/auth/otp/verify').send({ gymSlug, phone, code });
+  return res.status === 200 ? (res.body as LoginResponse) : null;
+}

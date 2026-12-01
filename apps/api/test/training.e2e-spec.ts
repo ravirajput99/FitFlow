@@ -15,6 +15,7 @@ import {
   createTestApp,
   deleteGyms,
   login,
+  otpLogin as appOtpLogin,
   randomMobile,
   type TestGym,
 } from './helpers';
@@ -68,14 +69,7 @@ describe('Training and the member app', () => {
     };
   }
 
-  /** Logs in through the app's OTP flow and returns the tokens. */
-  async function otpLogin(slug: string, phone: string) {
-    await http().post('/v1/auth/otp/request').send({ gymSlug: slug, phone }).expect(202);
-    const code = sender.codes.get(`+91${phone}`);
-    if (!code) return null;
-    const res = await http().post('/v1/auth/otp/verify').send({ gymSlug: slug, phone, code });
-    return res.status === 200 ? (res.body as { accessToken: string; refreshToken: string }) : null;
-  }
+  const otpLogin = (slug: string, phone: string) => appOtpLogin(app, sender, slug, phone);
 
   async function newTrainer() {
     const phone = randomMobile();

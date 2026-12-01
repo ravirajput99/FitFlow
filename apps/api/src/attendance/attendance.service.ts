@@ -13,7 +13,7 @@ import {
 } from '@fitflow/shared';
 import { callerCan } from '../common/request-context';
 import { env } from '../config/env';
-import { WITH_PLAN_NAME, toMembershipDto } from '../memberships/membership.mapper';
+import { MEMBERSHIP_INCLUDE, toMembershipDto } from '../memberships/membership.mapper';
 import { memberDuePaise } from '../invoices/dues';
 import { TenantDbService } from '../prisma/tenant-db.service';
 import { memberIdFromCheckInCode } from './check-in-code';
@@ -43,15 +43,17 @@ export class AttendanceService {
     const today = await this.db.today();
     const member = await this.findMember(input.code);
 
-    // Memberships never overlap: the latest one that has started is the one that counts today.
+    // Gym memberships never overlap: the latest one that has started counts today.
+    // PT packages don't give entry on their own.
     const current = await this.db.client.membership.findFirst({
       where: {
         memberId: member.id,
         status: { not: 'CANCELLED' },
+        plan: { kind: 'MEMBERSHIP' },
         startDate: { lte: fromDateOnly(today) },
       },
       orderBy: { startDate: 'desc' },
-      include: WITH_PLAN_NAME,
+      include: MEMBERSHIP_INCLUDE,
     });
     const membership = current && toMembershipDto(current, today);
     if (membership?.displayStatus !== 'ACTIVE') throw new ConflictException(refusal(membership));
