@@ -244,7 +244,7 @@ Commit `59ac74f` on `phase-2-mobile-training`.
 
 ### Member import from other gym software
 
-Commit (hash recorded in a follow-up) on `import-from-other-software`, branched off `main`.
+Commit `2897be0` on `import-from-other-software`, branched off `main`.
 
 - The member list is uploaded as the old software exports it: Excel `.xlsx` (read in the
   browser with its built-in unzip, no library) or CSV. A title line above the headings is

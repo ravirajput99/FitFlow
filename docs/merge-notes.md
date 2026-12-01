@@ -8,7 +8,7 @@ to check, what was left out and what to watch when merging.
 
 ## Member import from other gym software (branch `import-from-other-software`)
 
-Written 2026-12-01. One commit plus the follow-up that records its hash. Built on `main`
+Written 2026-12-01. Commit `2897be0` and the follow-up that records its hash. Built on `main`
 (Phases 1 and 2 already merged), so it merges on its own.
 
 **Why import, not scraping.** Logging in to a gym's old software with their password and
