@@ -8,7 +8,7 @@ to check, what was left out and what to watch when merging.
 
 ## Member import from other gym software (branch `import-from-other-software`)
 
-Written 2026-12-01. Commits `2897be0` (feature), the review fixes and the follow-ups that
+Written 2026-12-01. Commits `2897be0` (feature), `30ff865` (review fixes) and the follow-ups that
 record the hashes. Built on `main` (Phases 1 and 2 already merged). **Merged into `main` by
 me on request** (a merge commit, no pull request), and pushed.
 

@@ -270,7 +270,7 @@ Commit `2897be0` on `import-from-other-software`, branched off `main`.
 
 ### Member import review fixes (ponytail review of the branch)
 
-Commit (hash recorded in a follow-up) on `import-from-other-software`, merged into `main`.
+Commit `30ff865` on `import-from-other-software`, merged into `main`.
 
 - A plan name with no matching FitFlow plan silently became "don't bring the membership",
   so members could come in without memberships, and a second import skips them. Every plan

@@ -106,6 +106,7 @@ apps/web/src/
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
   lib/api-client.ts              browser fetch wrapper (`api()`, `ApiError` with field issues)
   lib/xlsx.ts                    readXlsx(): first sheet of an .xlsx as rows (browser unzip, no library)
+  lib/member-import.ts           import page logic: prepare() checks rows, parts() splits requests, plan choices
   lib/use-me.ts                  `useMe()` current user, `useCan(permission)` for UI gating
   lib/form-errors.ts             `applyServerErrors()`: API field issues → react-hook-form errors
   components/app-shell.tsx       sidebar nav ("soon" items = future modules)
