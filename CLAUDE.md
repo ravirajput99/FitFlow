@@ -13,14 +13,18 @@ gym's data is isolated from every other gym's. India-first: INR in paise, GST, R
 WhatsApp + SMS (MSG91), +91 mobile numbers.
 
 **Status:** Phases 0 and 1 are done (first versions): settings, plans, memberships, GST billing,
-attendance, enquiries, reminders, dashboard and member import. Phase 2 (mobile + training) is
-next. What was deferred is listed in PLAN.md and FEATURES.md.
+attendance, enquiries, reminders, dashboard and member import. Phase 2 (staff logins, training
+plans, progress, classes, PT packages and the Expo app) is done in first versions on
+`phase-2-mobile-training`, waiting to be merged. What was deferred is listed in PLAN.md and
+FEATURES.md.
+Each finished piece of work also gets its final report in [docs/merge-notes.md](docs/merge-notes.md).
 
 ## Stack (pinned versions, do not bump majors casually)
 
 pnpm 10 workspaces + Turborepo · NestJS 11 · Prisma 6 + PostgreSQL 16 · Next.js 15 (App
 Router) + React 19 · Tailwind 4 · TanStack Query 5 · react-hook-form + Zod 4 · Jest 29 +
-Supertest · TypeScript 5.9 · Node ≥ 20.19. Mobile (Phase 2) will be Expo.
+Supertest · TypeScript 5.9 · Node ≥ 20.19. Mobile: Expo SDK 58 + Expo Router (TypeScript 6, see
+apps/mobile/AGENTS.md: Expo APIs change every SDK, check the versioned docs).
 
 ## Setup and run
 
@@ -77,20 +81,25 @@ apps/api/src/                    NestJS API (all routes under /v1, except /healt
   members/                       REFERENCE MODULE: copy this for every new gym-scoped feature
   gym/                           GET/PATCH /gym (profile, GST, invoice prefix), /branches
   plans/                         plan CRUD (deactivate, never delete)
-  memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock
+  memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock; PT packages + sessions
   invoices/                      GST invoices (gap-free numbers via Gym row lock), payments, cancel
   attendance/                    check-in by member code / mobile; refuses without a running membership
   leads/                         enquiries, follow-ups, convert to member (MembersService.createInTx)
   reports/                       owner summary + payments CSV export (`reports.read`)
+  staff/                         staff logins (add, switch off, reset password), trainer picker
+  training/                      exercise library, workout/diet programs (templates + per member), measurements
+  classes/                       weekly classes, day schedule, bookings + waitlist (row lock on GymClass)
+  me/                            member-app self-service (/v1/me/*): only the caller's own member, never an ID from the client
+  attendance/check-in-code.ts    signed, 2-minute check-in QR for the member app
   jobs/daily-jobs.service.ts     hourly: expire memberships, queue (per gym) + send reminders
   notifications/                 `MessageSender` (login codes + reminders); `LogMessageSender` in dev
   health/                        GET /health (DB ping)
-apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing, front-desk-ops
+apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing, front-desk-ops, training, classes-pt
 apps/web/src/
   middleware.ts                  redirects to /login when there is no session cookie
   app/login/page.tsx             staff login
   app/(app)/                     signed-in area: dashboard (owner summary + CSV export), members (+ import), plans, settings, billing,
-                                 attendance, enquiries
+                                 attendance, enquiries, classes, training (+ programs/new|[id]), staff
   app/api/auth/{login,logout}    BFF: sets/clears httpOnly cookies ff_at / ff_rt
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
@@ -101,9 +110,16 @@ apps/web/src/
   components/member-form.tsx     RHF + Zod form pattern (server field errors mapped back)
   components/plan-form.tsx       money form pattern: rupees in the form, paise to the API (`rupeesSchema`)
   components/memberships-card.tsx  member page: history, sell/renew with GST preview, freeze/cancel
+  components/program-form.tsx    workout (days → exercises) / diet (meals) editor with nested useFieldArray
+  components/training-cards.tsx  member page: current plans, progress table + entry form
+apps/mobile/src/                 Expo app (members + trainers); README there for running it
+  lib/api.ts                     fetch wrapper: bearer token, one shared refresh on 401, tokens in SecureStore
+  lib/auth.tsx                   AuthProvider / useAuth / useUser
+  app/                           routes: index (redirect by role), login (OTP), member/* tabs, trainer/* tabs, client/[id]
+  components/ui.tsx              Screen, Card, Button, Input… (plain React Native, no UI kit)
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
-  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls)
+  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls), *_training(+_rls, which also grants Phase 2 permissions to existing roles), *_classes_pt(+_rls)
   prisma/seed.ts                 idempotent demo data
   src/tenancy.ts                 forTenant / tenantTransaction / asSystem / systemTransaction, TENANT_MODELS
   src/provision.ts               provisionGym(): gym + system roles + main branch + owner
@@ -116,7 +132,7 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
   billing.ts                     taxLines (CGST/SGST, IGST, none), membershipChargeLines, financialYear, invoiceNumber
   csv.ts                         parseCsv, toCsv (formula-safe), membersFromCsv (import column mapping)
-  schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report}.ts  Zod schemas + DTOs (single source of validation)
+  schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report,staff,training,classes,me}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
 infra/                           docker-compose (dev only), postgres/init.sql (creates non-superuser role)
@@ -192,6 +208,9 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   only, `billing.refund`). Cancelling a membership cancels its unpaid invoice too, so it
   needs `billing.refund` then. Membership responses hide `invoice` without `billing.read`. No GSTIN = bill of supply without tax. Always compute GST with
   `taxLines()` from shared so the web preview and the invoice agree.
+- Plans have a `kind`: MEMBERSHIP (gym access) or PT (personal-training package with
+  `sessions` and a trainer). Anything about gym access, renewals or "active members" must
+  filter `plan: { kind: 'MEMBERSHIP' }`: a PT package runs next to the membership.
 - Membership dates are inclusive (a 30-day plan from the 1st ends on the 30th). Stored status
   is ACTIVE/FROZEN/EXPIRED/CANCELLED; UPCOMING/EXPIRED are also derived from dates on read.
 
@@ -227,6 +246,11 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   Two processes running it is safe (reminders are unique per member, kind and day; sending claims
   each row first) but does the work twice: move it to BullMQ before running several API instances.
 - Rate-limit storage is in memory, so it is per API instance. Add a Redis store before running multiple instances.
+- `@types/react` is pinned once for the whole workspace (root `pnpm.overrides`). Next.js resolves
+  React types from the hoisted copy, so a second version (e.g. from the Expo app) breaks the
+  web typecheck. Bump it for web and mobile together.
+- Mobile checks: `pnpm --filter @fitflow/mobile bundle` builds the Android JS bundle (CI runs
+  it); it does not compile native code. Add Expo packages with `npx expo install`.
 - Windows: if `pnpm` is not found, run `corepack enable` from an admin shell.
 - The database must be UTF-8 (Indian-language names, ₹). `init.sql` and `pnpm db:embedded` now
   force it; a `.pgdata` folder created before 2026-11-27 is WIN1252 on Windows: delete or rename

@@ -11,6 +11,7 @@ import {
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { assertActiveTrainer } from '../staff/trainers';
 import { WITH_PLAN_NAME, pickCurrentMembership } from '../memberships/membership.mapper';
 import { toMemberDto } from './member.mapper';
 
@@ -29,6 +30,7 @@ export class MembersService {
 
   async list(query: MemberListQuery): Promise<Paginated<MemberDto>> {
     const where: Prisma.MemberWhereInput = { deletedAt: null };
+    if (query.trainerId) where.trainerId = query.trainerId;
     if (query.search) {
       const s = query.search;
       const digits = s.replace(/\D/g, '');
@@ -53,7 +55,11 @@ export class MembersService {
         // (or frozen) today, or the most recent past one.
         include: {
           memberships: {
-            where: { status: { not: 'CANCELLED' }, startDate: { lte: today } },
+            where: {
+              status: { not: 'CANCELLED' },
+              plan: { kind: 'MEMBERSHIP' },
+              startDate: { lte: today },
+            },
             orderBy: { startDate: 'desc' },
             take: 1,
             include: WITH_PLAN_NAME,
@@ -67,6 +73,7 @@ export class MembersService {
       where: {
         memberId: { in: items.map((m) => m.id) },
         status: { not: 'CANCELLED' },
+        plan: { kind: 'MEMBERSHIP' },
         startDate: { gt: today },
       },
       orderBy: { startDate: 'asc' },
@@ -94,7 +101,7 @@ export class MembersService {
   }
 
   async create(input: MemberCreate): Promise<MemberDto> {
-    if (input.branchId) await this.assertBranch(input.branchId);
+    await this.assertRefs(input);
     return toMemberDto(await this.db.transaction((tx) => this.createInTx(tx, input)));
   }
 
@@ -186,7 +193,11 @@ export class MembersService {
 
   async update(id: string, input: MemberUpdate): Promise<MemberDto> {
     const before = await this.findActive(id);
-    if (input.branchId) await this.assertBranch(input.branchId);
+    // An unchanged trainer may have left since; only a newly picked one must be active.
+    await this.assertRefs({
+      ...input,
+      trainerId: input.trainerId === before.trainerId ? undefined : input.trainerId,
+    });
 
     const after = await this.db.client.member.update({
       where: { id },
@@ -230,9 +241,13 @@ export class MembersService {
     return member;
   }
 
-  private async assertBranch(branchId: string) {
-    const branch = await this.db.client.branch.findFirst({ where: { id: branchId } });
-    if (!branch) throw new BadRequestException('Unknown branch');
+  /** Foreign-key checks skip RLS: make sure IDs from the client belong to this gym. */
+  private async assertRefs(input: MemberUpdate) {
+    if (input.branchId) {
+      const branch = await this.db.client.branch.findFirst({ where: { id: input.branchId } });
+      if (!branch) throw new BadRequestException('Unknown branch');
+    }
+    if (input.trainerId) await assertActiveTrainer(this.db.client, input.trainerId);
   }
 
   /** Maps validated input to Prisma fields (undefined = leave unchanged, null = clear). */
@@ -251,6 +266,7 @@ export class MembersService {
       emergencyContactPhone: input.emergencyContactPhone,
       medicalNotes: input.medicalNotes,
       branchId: input.branchId,
+      trainerId: input.trainerId,
     };
   }
 }

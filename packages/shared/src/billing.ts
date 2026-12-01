@@ -67,10 +67,13 @@ export function taxLines(lines: ChargeLine[], mode: GstMode): TaxedTotals {
   };
 }
 
-/** Invoice lines for a membership sale: the plan (less discount) and, if due, the joining fee. */
+/** Invoice lines for a plan sale: the plan (less discount) and, if due, the joining fee. */
 export function membershipChargeLines(
   plan: {
     name: string;
+    /** PT packages are described by their sessions. */
+    kind?: 'MEMBERSHIP' | 'PT';
+    sessions?: number | null;
     durationDays: number;
     pricePaise: number;
     joiningFeePaise: number;
@@ -82,7 +85,10 @@ export function membershipChargeLines(
 ): ChargeLine[] {
   const lines: ChargeLine[] = [
     {
-      description: `${plan.name} membership (${plan.durationDays} days)`,
+      description:
+        plan.kind === 'PT'
+          ? `${plan.name}: ${plan.sessions} personal-training sessions (${plan.durationDays} days)`
+          : `${plan.name} membership (${plan.durationDays} days)`,
       sacCode: plan.sacCode,
       pricePaise: plan.pricePaise,
       discountPaise,

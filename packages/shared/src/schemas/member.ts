@@ -27,6 +27,8 @@ function memberFields(mode: FieldMode) {
     medicalNotes: optional(z.string().trim().max(1000), mode),
     tags: z.array(z.string().trim().min(1).max(30)).max(20),
     branchId: optional(z.string().max(40), mode),
+    /** The member's personal trainer (a staff login with the Trainer role). */
+    trainerId: optional(z.string().max(40), mode),
   };
 }
 
@@ -46,7 +48,7 @@ export type MemberUpdate = z.output<typeof memberUpdateSchema>;
 /** Bulk import (from a CSV): all rows are checked; nothing is saved unless every row is valid. */
 export const memberImportSchema = z.object({
   rows: z
-    .array(memberCreateSchema.omit({ branchId: true }))
+    .array(memberCreateSchema.omit({ branchId: true, trainerId: true }))
     .min(1, 'The file has no members')
     .max(500, 'Import at most 500 members at a time'),
 });
@@ -54,6 +56,8 @@ export type MemberImport = z.output<typeof memberImportSchema>;
 
 export const memberListQuerySchema = paginationQuerySchema.extend({
   search: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
+  /** Only this trainer's clients (the trainer app's client list). */
+  trainerId: z.preprocess(emptyToUndefined, z.string().max(40).optional()),
 });
 export type MemberListQuery = z.output<typeof memberListQuerySchema>;
 
@@ -74,6 +78,7 @@ export interface MemberDto {
   medicalNotes: string | null;
   tags: string[];
   branchId: string | null;
+  trainerId: string | null;
   photoUrl: string | null;
   joinedAt: string;
   createdAt: string;

@@ -2,12 +2,12 @@ import { z } from 'zod';
 import { emptyToUndefined, isoDateSchema, paginationQuerySchema } from './common';
 
 export const checkInSchema = z.object({
-  /** Member code (typed or from a barcode/QR scanner) or 10-digit mobile number. */
+  /** Member code or mobile (typed or scanned), or the QR code shown in the member app. */
   code: z
     .string({ error: 'Enter a member code or mobile number' })
     .trim()
     .min(1, 'Enter a member code or mobile number')
-    .max(20),
+    .max(100),
 });
 export type CheckInInput = z.output<typeof checkInSchema>;
 

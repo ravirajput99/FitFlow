@@ -37,3 +37,18 @@ export function toDateOnly(date: Date): string {
 export function fromDateOnly(date: string): Date {
   return new Date(toMs(date));
 }
+
+/** Current time of day in a time zone, "HH:MM" (24 h), e.g. for "has the class started?". */
+export function timeIn(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(now);
+}
+
+/** Day of the week of a "YYYY-MM-DD" date: 0 = Sunday … 6 = Saturday. */
+export function dayOfWeek(date: string): number {
+  return new Date(toMs(date)).getUTCDay();
+}

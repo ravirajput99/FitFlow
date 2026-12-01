@@ -27,17 +27,24 @@ export class TenantDbService {
     return ctx.tenantClient as TenantClient;
   }
 
-  /** Today's date ("YYYY-MM-DD") in the gym's time zone, cached for the request. */
-  async today(): Promise<string> {
+  /** The gym's time zone (e.g. "Asia/Kolkata"), cached for the request. */
+  async timezone(): Promise<string> {
     const ctx = currentContext();
-    if (!ctx.gymToday) {
+    if (!ctx.gymTimezone) {
       // Gym is the tenant itself (no RLS), so the raw client is fine for this one lookup.
       const gym = await this.prisma.gym.findUniqueOrThrow({
         where: { id: this.gymId },
         select: { timezone: true },
       });
-      ctx.gymToday = todayIn(gym.timezone);
+      ctx.gymTimezone = gym.timezone;
     }
+    return ctx.gymTimezone;
+  }
+
+  /** Today's date ("YYYY-MM-DD") in the gym's time zone, cached for the request. */
+  async today(): Promise<string> {
+    const ctx = currentContext();
+    ctx.gymToday ??= todayIn(await this.timezone());
     return ctx.gymToday;
   }
 

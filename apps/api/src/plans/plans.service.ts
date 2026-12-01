@@ -2,11 +2,14 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Plan } from '@fitflow/db';
 import type { PlanCreate, PlanDto, PlanListQuery, PlanUpdate } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
+import { fieldError } from '../common/zod';
 import { TenantDbService } from '../prisma/tenant-db.service';
 
 export function toPlanDto(p: Plan): PlanDto {
   return {
     id: p.id,
+    kind: p.kind,
+    sessions: p.sessions,
     name: p.name,
     description: p.description,
     durationDays: p.durationDays,
@@ -56,7 +59,14 @@ export class PlansService {
 
   async update(id: string, input: PlanUpdate): Promise<PlanDto> {
     const before = await this.find(id);
-    // Only `description` can be null (= clear it); the other fields are never null.
+    // A PT plan always has sessions; a membership plan never does (also a DB check).
+    if (before.kind === 'PT' && input.sessions === null) {
+      throw fieldError('sessions', 'How many sessions are in the package?');
+    }
+    if (before.kind === 'MEMBERSHIP' && input.sessions) {
+      throw fieldError('sessions', 'Only personal-training plans have sessions');
+    }
+    // Only `description` (and a membership plan's empty `sessions`) can be null.
     const after = await this.db.client.plan.update({ where: { id }, data: input });
     await this.audit.record({ action: 'update', entity: 'Plan', entityId: id, before, after });
     return toPlanDto(after);

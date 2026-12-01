@@ -160,9 +160,91 @@ Commit `9700c93` on `phase-1-front-desk` (pushed, not yet merged into `main`).
   - Follow-up history, trial passes, lead-ad capture.
   - Reading `.xlsx` files directly; more report types.
 
+### Phase 2, slice 1: Staff, training plans, progress, member-app API
+
+Commit `b98ef94` on `phase-2-mobile-training`, branched off
+`phase-1-front-desk` (pushed, not yet merged).
+
+- **Staff logins:** owners and managers add managers (owner only), receptionists and trainers;
+  switch a login off or on; reset a password. Both end the person's sessions. Trainers sign
+  in to the app with their mobile (OTP); others use email + password.
+- **Roles:** new permissions `training.read/write` and `classes.read/write`. Trainers now
+  coach (training read + write, classes read); receptionists get classes. A migration grants
+  them to the system roles of existing gyms.
+- **Personal trainer per member,** chosen on the member form; trainers can list their clients.
+- **Exercise library:** add, edit, retire; video link (http/https only); one click adds 36
+  common exercises.
+- **Workout and diet plans:** templates, and a plan per member started blank or from a
+  template. A new plan replaces the member's current one and keeps the old one as history.
+  Exercise names are copied into the plan.
+- **Progress:** weight, height, body fat and five body measurements per day; BMI from the
+  latest height; weight change since the first entry.
+- **Member-app API** (`/v1/me/*`): home (membership, dues, trainer, last visit), current
+  plans, progress, and a check-in QR code. The code is signed and changes every 2 minutes;
+  the desk scanner reads it like a member code.
+- ⏸ **Deferred:** progress photos (need file storage), charts beyond the weight change,
+  members logging their own workouts, exercise images.
+
+### Phase 2, slice 2: Classes and personal training
+
+Commit `98e01d3` on `phase-2-mobile-training`.
+
+- **Classes:** weekly timetable (days, start time, length, places, trainer). Staff book a
+  member into a day's session; when it is full the booking joins the waitlist, and a cancel
+  moves the longest-waiting member up. Bookings for one class are serialised by a row lock.
+  Only members with a running gym membership on that day can book, from today up to 7 days
+  ahead, and not after the class has started.
+- **Member app API:** `/v1/me/classes` (the day's sessions with your booking), book, cancel
+  (only your own bookings).
+- **Personal-training packages:** a plan can be a PT package (a number of sessions). It is
+  sold like a membership, with an invoice, and needs a trainer. It runs next to the gym
+  membership and never decides entry, renewals or the "active members" count. Trainers log
+  and undo sessions; the package can't be used past its sessions or dates.
+  `/v1/me/home` lists the member's running PT packages.
+- **Web:** Classes page (day view with rosters and booking, timetable editor); PT type on
+  plans; trainer, sessions used, "Log a session today" and undo on the member page.
+- ⏸ **Deferred:** class attendance marking, telling a waitlisted member they got a place,
+  trainer commission, recurring PT schedules.
+
+### Phase 2, slice 3: The member and trainer app (Expo)
+
+Commit `40cd05e` on `phase-2-mobile-training`.
+
+- **One Expo app** (SDK 58, Expo Router) in `apps/mobile`; members and trainers sign in with
+  gym ID + mobile + code. Owners and front-desk staff are pointed to the web panel.
+- **Members:** home (membership, days left, dues, trainer, PT packages, last visit),
+  check-in QR (refreshes every minute), workout and diet plan, class booking with waitlist
+  for the next 7 days, progress.
+- **Trainers:** PT clients and assigned members; a client's health notes, PT sessions (log
+  today's), plans (give one from a template), measurements (add); today's classes and who is
+  coming.
+- **Sessions:** tokens in the phone's secure storage; one shared refresh for parallel 401s
+  (refresh tokens rotate); only a refused refresh signs out.
+- **Checks:** typecheck, lint, `expo-doctor`, and an Android JS bundle (Metro) that CI now
+  builds too. `@types/react` is pinned to one version for the whole workspace.
+- ⏸ **Deferred:** paying/renewing in the app (Razorpay), push notifications, progress photos
+  and charts, offline mode, store builds (EAS) and app icons/branding.
+
+### Phase 2 review fixes (ponytail review of the whole branch)
+
+Commit `59ac74f` on `phase-2-mobile-training`.
+
+- Unfreezing a membership moved every later package of the member: a PT package's freeze
+  pushed the gym renewal (the member was refused at the door). Now only a gym membership's
+  freeze moves later gym memberships.
+- Raising a class's capacity let new bookers skip the waitlist. The new places now go to the
+  people already waiting, for every coming day; a cancel fills all free places too.
+- The sell form kept a trainer picked for a PT plan after switching to a gym plan, and the
+  sale failed with no message. The trainer is now only sent for PT plans.
+- The trainer dropdown could show "None" for a member who has a trainer (option swapped
+  under the form while the list loaded). It now renders once the list is there.
+- PT invoices said "membership"; they now read "<plan>: N personal-training sessions".
+- Tests for parallel class bookings (never overfill) and parallel PT session logs (never
+  exceed the package).
+
 ## 🔨 In progress
 
-Nothing yet. Next up: Phase 2 (see below).
+Nothing. Phase 2 is done in first versions; next is Phase 3 or the "Before production" list.
 
 ## ⏭ Upcoming
 
@@ -173,13 +255,8 @@ Nothing yet. Next up: Phase 2 (see below).
 
 ### Phase 2: Mobile and training
 
-- **Expo app with two experiences:**
-  - Members: membership status, pay and renew, QR check-in, notifications.
-  - Trainers: clients, sessions.
-- **Training content:** exercise library; workout and diet plan builders.
-- **Progress tracking:** measurements, weight, BMI, body fat, photos, charts.
-- **Classes:** timetable, capacity, booking and waitlist.
-- **Personal training:** PT packages and sessions.
+- Left from Phase 2: in-app payment and renewal (needs Razorpay), push notifications,
+  progress photos, class attendance, waitlist notifications, trainer commission.
 
 ### Phase 3: Operations depth
 

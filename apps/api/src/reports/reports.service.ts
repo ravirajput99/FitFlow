@@ -41,6 +41,7 @@ export class ReportsService {
               { status: 'ACTIVE', startDate: { lte: day }, endDate: { gte: day } },
               { status: 'FROZEN' },
             ],
+            plan: { kind: 'MEMBERSHIP' },
             member: { deletedAt: null },
           },
           distinct: ['memberId'],

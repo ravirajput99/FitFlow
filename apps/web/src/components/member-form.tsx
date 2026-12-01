@@ -1,11 +1,13 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
 import type { z } from 'zod';
-import { GENDERS, memberUpdateSchema, type MemberDto } from '@fitflow/shared';
+import { GENDERS, memberUpdateSchema, type MemberDto, type TrainerOption } from '@fitflow/shared';
 import { Button, Card, CardContent, Field, Input, Select, Textarea } from '@fitflow/ui';
+import { api } from '@/lib/api-client';
 import { applyServerErrors } from '@/lib/form-errors';
 
 /*
@@ -38,6 +40,7 @@ function toDefaults(member?: MemberDto): FormInput {
     emergencyContactPhone: localPhone(member?.emergencyContactPhone),
     medicalNotes: member?.medicalNotes ?? '',
     tags: member?.tags ?? [],
+    trainerId: member?.trainerId ?? '',
   };
 }
 
@@ -55,6 +58,10 @@ export function MemberForm({
   onSubmit: (values: MemberFormValues) => Promise<void>;
 }) {
   const [formError, setFormError] = useState<string | null>(null);
+  const { data: trainers } = useQuery({
+    queryKey: ['trainers'],
+    queryFn: () => api<TrainerOption[]>('/staff/trainers'),
+  });
   const {
     register,
     control,
@@ -114,6 +121,22 @@ export function MemberForm({
             </Select>
           </Field>
           {text('dateOfBirth', 'Date of birth', { type: 'date' })}
+
+          {trainers && (
+            <Field id="trainerId" label="Personal trainer" error={errors.trainerId?.message}>
+              <Select id="trainerId" {...register('trainerId')}>
+                <option value="">None</option>
+                {member?.trainerId && !trainers.some((t) => t.id === member.trainerId) && (
+                  <option value={member.trainerId}>Former trainer</option>
+                )}
+                {trainers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
 
           <Field
             id="address"

@@ -12,8 +12,11 @@ import {
   type Paginated,
 } from '@fitflow/shared';
 import { callerCan } from '../common/request-context';
-import { WITH_PLAN_NAME, toMembershipDto } from '../memberships/membership.mapper';
+import { env } from '../config/env';
+import { MEMBERSHIP_INCLUDE, toMembershipDto } from '../memberships/membership.mapper';
+import { memberDuePaise } from '../invoices/dues';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { memberIdFromCheckInCode } from './check-in-code';
 
 /** A second scan of the same member within this window returns the first check-in. */
 const REPEAT_WINDOW_MS = 10 * 60 * 1000;
@@ -40,15 +43,17 @@ export class AttendanceService {
     const today = await this.db.today();
     const member = await this.findMember(input.code);
 
-    // Memberships never overlap: the latest one that has started is the one that counts today.
+    // Gym memberships never overlap: the latest one that has started counts today.
+    // PT packages don't give entry on their own.
     const current = await this.db.client.membership.findFirst({
       where: {
         memberId: member.id,
         status: { not: 'CANCELLED' },
+        plan: { kind: 'MEMBERSHIP' },
         startDate: { lte: fromDateOnly(today) },
       },
       orderBy: { startDate: 'desc' },
-      include: WITH_PLAN_NAME,
+      include: MEMBERSHIP_INCLUDE,
     });
     const membership = current && toMembershipDto(current, today);
     if (membership?.displayStatus !== 'ACTIVE') throw new ConflictException(refusal(membership));
@@ -73,7 +78,9 @@ export class AttendanceService {
         endDate: membership.endDate,
         daysLeft: membership.daysLeft!,
       },
-      duePaise: callerCan(PERMISSIONS.BILLING_READ) ? await this.duePaise(member.id) : null,
+      duePaise: callerCan(PERMISSIONS.BILLING_READ)
+        ? await memberDuePaise(this.db.client, member.id)
+        : null,
     };
   }
 
@@ -95,11 +102,18 @@ export class AttendanceService {
     return { items: rows.map(toCheckInDto), page: query.page, pageSize: query.pageSize, total };
   }
 
-  /** Member code (any case, e.g. from a scanner) or a mobile number shared by one member. */
+  /**
+   * The member app's QR code, a member code (any case, e.g. from a scanner) or a mobile
+   * number shared by one member.
+   */
   private async findMember(code: string) {
+    const fromApp = memberIdFromCheckInCode(env().JWT_ACCESS_SECRET, code);
     const phone = normalizeIndianMobile(code);
     const matches = await this.db.client.member.findMany({
-      where: { deletedAt: null, ...(phone ? { phone } : { memberCode: code.toUpperCase() }) },
+      where: {
+        deletedAt: null,
+        ...(fromApp ? { id: fromApp } : phone ? { phone } : { memberCode: code.toUpperCase() }),
+      },
       select: { id: true },
       take: 2,
     });
@@ -108,14 +122,6 @@ export class AttendanceService {
       throw new ConflictException('Several members share this mobile number. Use the member code.');
     }
     return matches[0]!;
-  }
-
-  private async duePaise(memberId: string): Promise<number> {
-    const sums = await this.db.client.invoice.aggregate({
-      where: { memberId, status: { in: ['UNPAID', 'PARTLY_PAID'] } },
-      _sum: { totalPaise: true, paidPaise: true },
-    });
-    return (sums._sum.totalPaise ?? 0) - (sums._sum.paidPaise ?? 0);
   }
 }
 

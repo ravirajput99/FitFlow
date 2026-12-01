@@ -73,6 +73,33 @@ enum ReminderStatus {
   FAILED
 }
 
+enum MuscleGroup {
+  CHEST
+  BACK
+  SHOULDERS
+  ARMS
+  LEGS
+  CORE
+  CARDIO
+  FULL_BODY
+}
+
+enum ProgramKind {
+  WORKOUT
+  DIET
+}
+
+enum PlanKind {
+  MEMBERSHIP
+  PT
+}
+
+enum BookingStatus {
+  BOOKED
+  WAITLIST
+  CANCELLED
+}
+
 enum MembershipStatus {
   ACTIVE
   FROZEN
@@ -124,6 +151,12 @@ model Gym {
   checkIns     CheckIn[]
   leads        Lead[]
   reminders    Reminder[]
+  exercises    Exercise[]
+  programs     Program[]
+  measurements Measurement[]
+  classes      GymClass[]
+  bookings     ClassBooking[]
+  ptSessions   PtSession[]
   auditLogs    AuditLog[]
   otpCodes     OtpCode[]
 }
@@ -187,7 +220,13 @@ model User {
 
   gym           Gym?           @relation(fields: [gymId], references: [id], onDelete: Cascade)
   role          Role?          @relation(fields: [roleId], references: [id], onDelete: SetNull)
-  member        Member?
+  member        Member?        @relation("MemberLogin")
+  clients       Member[]       @relation("MemberTrainer")
+  programs      Program[]
+  measurements  Measurement[]
+  classes       GymClass[]
+  ptClients     Membership[]
+  ptSessions    PtSession[]
   refreshTokens RefreshToken[]
 
   @@unique([gymId, email])
@@ -212,6 +251,8 @@ model Member {
   emergencyContactName  String?
   emergencyContactPhone String?
   medicalNotes          String?
+  /// Personal trainer: a staff login with the TRAINER role.
+  trainerId             String?
   tags                  String[]
   photoUrl              String?
   joinedAt              DateTime  @default(now())
@@ -222,17 +263,23 @@ model Member {
 
   gym         Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
   branch      Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user        User?        @relation("MemberLogin", fields: [userId], references: [id], onDelete: SetNull)
+  trainer     User?        @relation("MemberTrainer", fields: [trainerId], references: [id], onDelete: SetNull)
   memberships Membership[]
   invoices    Invoice[]
   payments    Payment[]
   checkIns    CheckIn[]
   reminders   Reminder[]
   lead        Lead?
+  programs     Program[]
+  measurements Measurement[]
+  bookings     ClassBooking[]
+  ptSessions   PtSession[]
 
   @@unique([gymId, memberCode])
   @@index([gymId, deletedAt, createdAt])
   @@index([gymId, phone])
+  @@index([gymId, trainerId])
 }
 
 model Plan {
@@ -247,6 +294,10 @@ model Plan {
   taxRateBps      Int      @default(1800)
   /// SAC code for gym / fitness centre services.
   sacCode         String   @default("999723")
+  /// PT = a personal-training package: sold like a plan, used up by logged sessions.
+  kind            PlanKind @default(MEMBERSHIP)
+  /// PT only: sessions included.
+  sessions        Int?
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -281,16 +332,84 @@ model Membership {
   cancelledAt     DateTime?
   cancelReason    String?
   notes           String?
+  /// PT packages: the trainer, and the sessions bought (copied from the plan at sale).
+  trainerId       String?
+  sessions        Int?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
-  gym     Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member  Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
-  plan    Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
-  invoice Invoice?
+  gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  plan       Plan        @relation(fields: [planId], references: [id], onDelete: Restrict)
+  trainer    User?       @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  invoice    Invoice?
+  ptSessions PtSession[]
 
   @@index([gymId, memberId])
   @@index([gymId, status, endDate])
+  @@index([gymId, trainerId])
+}
+
+/// One personal-training session used from a PT package.
+model PtSession {
+  id           String   @id @default(cuid())
+  gymId        String
+  membershipId String
+  memberId     String
+  date         DateTime @db.Date
+  notes        String?
+  loggedById   String?
+  createdAt    DateTime @default(now())
+
+  gym        Gym        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  member     Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  loggedBy   User?      @relation(fields: [loggedById], references: [id], onDelete: SetNull)
+
+  @@index([gymId, membershipId])
+}
+
+/// A weekly group class (Zumba, Yoga…). It runs on `daysOfWeek` (0 = Sunday) at `startTime`
+/// ("HH:MM", gym time); each day's session is derived, not stored.
+model GymClass {
+  id          String   @id @default(cuid())
+  gymId       String
+  name        String
+  description String?
+  trainerId   String?
+  capacity    Int
+  daysOfWeek  Int[]
+  startTime   String
+  durationMin Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  gym      Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  trainer  User?          @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  bookings ClassBooking[]
+
+  @@index([gymId])
+}
+
+/// A member's place in one day's session of a class. The waitlist is served in updatedAt order.
+model ClassBooking {
+  id        String        @id @default(cuid())
+  gymId     String
+  classId   String
+  memberId  String
+  date      DateTime      @db.Date
+  status    BookingStatus
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  gym    Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  class  GymClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  member Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, memberId, date])
+  @@index([gymId, classId, date, status])
+  @@index([gymId, memberId, date])
 }
 
 /// A GST tax invoice, or a bill of supply when the gym had no GSTIN. Seller and buyer details
@@ -434,6 +553,73 @@ model Reminder {
 
   @@unique([gymId, memberId, kind, date])
   @@index([status, createdAt])
+}
+
+/// The gym's exercise library. Retired (isActive = false), never deleted: plans name them.
+model Exercise {
+  id           String      @id @default(cuid())
+  gymId        String
+  name         String
+  muscleGroup  MuscleGroup
+  equipment    String?
+  instructions String?
+  videoUrl     String?
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  gym Gym @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@unique([gymId, name])
+  @@index([gymId, muscleGroup])
+}
+
+/// A workout or diet plan. memberId = null: a template to copy from. With a member: that
+/// member's plan; a newer one of the same kind replaces it (isActive = false keeps history).
+/// `content` is validated by workoutContentSchema / dietContentSchema in @fitflow/shared.
+model Program {
+  id          String      @id @default(cuid())
+  gymId       String
+  kind        ProgramKind
+  name        String
+  notes       String?
+  memberId    String?
+  content     Json
+  isActive    Boolean     @default(true)
+  createdById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  gym       Gym     @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member    Member? @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([gymId, memberId, kind, isActive])
+}
+
+/// Body measurements on one day. Any field may be blank.
+model Measurement {
+  id           String   @id @default(cuid())
+  gymId        String
+  memberId     String
+  date         DateTime @db.Date
+  weightKg     Float?
+  heightCm     Float?
+  bodyFatPct   Float?
+  chestCm      Float?
+  waistCm      Float?
+  hipsCm       Float?
+  armCm        Float?
+  thighCm      Float?
+  notes        String?
+  recordedById String?
+  createdAt    DateTime @default(now())
+
+  gym        Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  recordedBy User?  @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([gymId, memberId, date])
 }
 
 /// Who changed what. gymId is null for platform-level (super-admin) actions.

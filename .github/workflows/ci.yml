@@ -51,6 +51,10 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Bundle the mobile app (JS only, no device needed)
+        run: pnpm --filter @fitflow/mobile bundle
+        env:
+          CI: 1
 
       - name: Apply migrations
         run: pnpm --filter @fitflow/db exec prisma migrate deploy

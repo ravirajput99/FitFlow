@@ -18,12 +18,15 @@ import {
   type MembershipFreeze,
   type MembershipListQuery,
   type Paginated,
+  type PtSessionCreate,
+  type PtSessionDto,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
-import { callerCan } from '../common/request-context';
+import { callerCan, currentContext } from '../common/request-context';
 import { fieldError } from '../common/zod';
 import { InvoicesService } from '../invoices/invoices.service';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { assertActiveTrainer } from '../staff/trainers';
 import { MEMBERSHIP_INCLUDE, toMembershipDto, type MembershipWithPlan } from './membership.mapper';
 
 /** Start dates may be back- or forward-dated by up to a year (late entry, advance sale). */
@@ -46,7 +49,14 @@ export class MembershipsService {
 
   async list(query: MembershipListQuery): Promise<Paginated<MembershipDto>> {
     const today = await this.db.today();
-    const where: Prisma.MembershipWhereInput = query.memberId ? { memberId: query.memberId } : {};
+    const where: Prisma.MembershipWhereInput = {
+      ...(query.memberId && { memberId: query.memberId }),
+      ...(query.trainerId && { trainerId: query.trainerId }),
+      ...(query.status === 'running' && {
+        status: { in: ['ACTIVE', 'FROZEN'] },
+        endDate: { gte: fromDateOnly(today) },
+      }),
+    };
     const [rows, total] = await Promise.all([
       this.db.client.membership.findMany({
         where,
@@ -98,18 +108,24 @@ export class MembershipsService {
       const plan = await tx.plan.findFirst({ where: { id: input.planId, gymId } });
       if (!plan) throw fieldError('planId', 'Plan not found');
       if (!plan.isActive) throw fieldError('planId', 'This plan is no longer sold');
+      // A PT package runs next to the gym membership: it needs a trainer, never overlaps-checks.
+      const pt = plan.kind === 'PT';
+      if (pt && !input.trainerId) throw fieldError('trainerId', 'Choose the trainer');
+      if (!pt && input.trainerId) throw fieldError('trainerId', 'Only PT packages have a trainer');
+      if (input.trainerId) await assertActiveTrainer(this.db.client, input.trainerId);
       if (input.discountPaise > plan.pricePaise) {
         throw fieldError('discountPaise', 'Discount cannot be more than the plan price');
       }
 
       const history = await tx.membership.findMany({
-        where: { gymId, memberId: member.id },
+        where: { gymId, memberId: member.id, plan: { kind: plan.kind } },
         orderBy: { endDate: 'desc' },
       });
       const live = history.filter((m) => m.status !== 'CANCELLED');
 
       // Renewal: continue the day after the latest membership, unless it has already lapsed.
-      const latestEnd = live[0] ? toDateOnly(live[0].endDate) : null;
+      // PT packages start today (sessions, not dates, are what runs out).
+      const latestEnd = live[0] && !pt ? toDateOnly(live[0].endDate) : null;
       const startDate =
         input.startDate ?? (latestEnd && latestEnd >= today ? addDays(latestEnd, 1) : today);
       if (Math.abs(daysBetween(today, startDate)) > MAX_START_OFFSET_DAYS) {
@@ -117,9 +133,9 @@ export class MembershipsService {
       }
       const endDate = addDays(startDate, plan.durationDays - 1);
 
-      const clash = live.find(
-        (m) => toDateOnly(m.startDate) <= endDate && toDateOnly(m.endDate) >= startDate,
-      );
+      const clash =
+        !pt &&
+        live.find((m) => toDateOnly(m.startDate) <= endDate && toDateOnly(m.endDate) >= startDate);
       if (clash) {
         throw fieldError(
           'startDate',
@@ -139,6 +155,8 @@ export class MembershipsService {
           discountPaise: input.discountPaise,
           joiningFeePaise: history.length === 0 ? plan.joiningFeePaise : 0,
           notes: input.notes,
+          trainerId: pt ? input.trainerId : null,
+          sessions: pt ? plan.sessions : null,
         },
       });
       await this.audit.record(
@@ -193,7 +211,8 @@ export class MembershipsService {
 
   /**
    * Resumes a frozen membership. The end date moves out by the days spent frozen, and any
-   * renewals already sold after it move by the same amount so they still follow on.
+   * renewals already sold after a gym membership move by the same amount so they still
+   * follow on. PT packages never chain, so unfreezing one moves nothing else.
    */
   async unfreeze(id: string): Promise<MembershipDto> {
     return this.change(id, 'unfreeze', async (tx, m, today) => {
@@ -201,12 +220,13 @@ export class MembershipsService {
         throw new ConflictException('This membership is not frozen');
       }
       const days = Math.max(0, daysBetween(toDateOnly(m.frozenFrom), today));
-      if (days > 0) {
+      if (days > 0 && m.plan.kind === 'MEMBERSHIP') {
         const later = await tx.membership.findMany({
           where: {
             gymId: m.gymId,
             memberId: m.memberId,
             status: { not: 'CANCELLED' },
+            plan: { kind: 'MEMBERSHIP' },
             startDate: { gt: m.endDate },
           },
         });
@@ -258,6 +278,69 @@ export class MembershipsService {
           cancelReason: input.reason,
           frozenFrom: null,
         },
+        include: MEMBERSHIP_INCLUDE,
+      });
+    });
+  }
+
+  /** Sessions used from a PT package, newest first. */
+  async ptSessions(id: string): Promise<PtSessionDto[]> {
+    const rows = await this.db.client.ptSession.findMany({
+      where: { membershipId: id },
+      include: { loggedBy: { select: { name: true } } },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
+    });
+    return rows.map((s) => ({
+      id: s.id,
+      membershipId: s.membershipId,
+      date: toDateOnly(s.date),
+      notes: s.notes,
+      loggedByName: s.loggedBy?.name ?? null,
+      createdAt: s.createdAt.toISOString(),
+    }));
+  }
+
+  /** Uses one session of a running PT package (on `date`, default today). */
+  async logPtSession(id: string, input: PtSessionCreate): Promise<MembershipDto> {
+    const today = await this.db.today();
+    const date = input.date ?? today;
+    if (date > today) throw fieldError('date', 'Date cannot be in the future');
+    return this.change(id, 'pt-session', async (tx, m) => {
+      if (m.plan.kind !== 'PT' || !m.sessions) {
+        throw new ConflictException('This is not a personal-training package');
+      }
+      if (m.status !== 'ACTIVE' || date < toDateOnly(m.startDate) || date > toDateOnly(m.endDate)) {
+        throw new ConflictException('The package is not running on that day');
+      }
+      if (m._count.ptSessions >= m.sessions) {
+        throw new ConflictException('All sessions in this package are used');
+      }
+      await tx.ptSession.create({
+        data: {
+          gymId: m.gymId,
+          membershipId: m.id,
+          memberId: m.memberId,
+          date: fromDateOnly(date),
+          notes: input.notes,
+          loggedById: currentContext().userId,
+        },
+      });
+      return tx.membership.findFirstOrThrow({
+        where: { id, gymId: m.gymId },
+        include: MEMBERSHIP_INCLUDE,
+      });
+    });
+  }
+
+  /** Undoes a session logged by mistake. */
+  async removePtSession(sessionId: string): Promise<MembershipDto> {
+    const session = await this.db.client.ptSession.findFirst({ where: { id: sessionId } });
+    if (!session) throw new NotFoundException('Session not found');
+    return this.change(session.membershipId, 'pt-session-undo', async (tx, m) => {
+      await tx.ptSession.deleteMany({ where: { id: sessionId, gymId: m.gymId } });
+      return tx.membership.findFirstOrThrow({
+        where: { id: m.id, gymId: m.gymId },
         include: MEMBERSHIP_INCLUDE,
       });
     });

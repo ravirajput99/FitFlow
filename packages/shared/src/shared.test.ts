@@ -21,6 +21,10 @@ import {
   rupeesSchema,
   taxPaise,
   todayIn,
+  timeIn,
+  dayOfWeek,
+  bmi,
+  classCreateSchema,
   PERMISSIONS,
   SYSTEM_ROLES,
   memberCreateSchema,
@@ -225,4 +229,50 @@ test('member sheets map to import rows that the import schema accepts', () => {
   });
   const parsed = memberImportSchema.parse({ rows });
   assert.equal(parsed.rows[0]!.phone, '+919811000001');
+});
+
+test('gym time and weekday helpers', () => {
+  // 01:30 UTC is 07:00 in India.
+  assert.equal(timeIn('Asia/Kolkata', new Date('2026-12-01T01:30:00Z')), '07:00');
+  assert.equal(timeIn('Asia/Kolkata', new Date('2026-12-01T18:45:00Z')), '00:15');
+  assert.equal(dayOfWeek('2026-12-01'), 2); // a Tuesday
+  assert.equal(dayOfWeek('2026-12-06'), 0); // Sunday
+});
+
+test('PT plans need sessions; membership plans drop them', () => {
+  const base = { name: 'X', durationDays: 30, pricePaise: 100 };
+  assert.equal(planCreateSchema.safeParse({ ...base, kind: 'PT' }).success, false);
+  assert.equal(planCreateSchema.parse({ ...base, kind: 'PT', sessions: '12' }).sessions, 12);
+  assert.equal(planCreateSchema.parse({ ...base, sessions: 12 }).sessions, undefined);
+});
+
+test('classes: days are de-duplicated and sorted; time is HH:MM', () => {
+  const c = { name: 'Zumba', capacity: 10, startTime: '18:00', durationMin: 60 };
+  assert.deepEqual(classCreateSchema.parse({ ...c, daysOfWeek: [5, 1, 5] }).daysOfWeek, [1, 5]);
+  assert.equal(
+    classCreateSchema.safeParse({ ...c, daysOfWeek: [1], startTime: '6pm' }).success,
+    false,
+  );
+  assert.equal(classCreateSchema.safeParse({ ...c, daysOfWeek: [] }).success, false);
+});
+
+test('PT packages are invoiced as sessions', () => {
+  const pt = {
+    name: 'PT 12',
+    kind: 'PT' as const,
+    sessions: 12,
+    durationDays: 60,
+    pricePaise: 100,
+    joiningFeePaise: 0,
+    taxRateBps: 1800,
+    sacCode: '999723',
+  };
+  assert.equal(
+    membershipChargeLines(pt, 0, false)[0]?.description,
+    'PT 12: 12 personal-training sessions (60 days)',
+  );
+});
+
+test('BMI', () => {
+  assert.equal(bmi(70, 170), 24.2);
 });

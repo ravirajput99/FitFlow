@@ -2,6 +2,8 @@
 
 import {
   CalendarCheck,
+  CalendarDays,
+  ClipboardList,
   CreditCard,
   Dumbbell,
   LayoutDashboard,
@@ -10,6 +12,7 @@ import {
   MessageSquare,
   Settings,
   Ticket,
+  UserCog,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,6 +47,14 @@ const NAV: NavItem[] = [
     icon: MessageSquare,
     permission: PERMISSIONS.LEADS_READ,
   },
+  { href: '/classes', label: 'Classes', icon: CalendarDays, permission: PERMISSIONS.CLASSES_READ },
+  {
+    href: '/training',
+    label: 'Training',
+    icon: ClipboardList,
+    permission: PERMISSIONS.TRAINING_READ,
+  },
+  { href: '/staff', label: 'Staff', icon: UserCog, permission: PERMISSIONS.STAFF_READ },
   { href: '/settings', label: 'Settings', icon: Settings, permission: PERMISSIONS.SETTINGS_MANAGE },
 ];
 

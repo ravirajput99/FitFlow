@@ -20,6 +20,8 @@ import {
   type MembershipDto,
   type Paginated,
   type PlanDto,
+  type PtSessionDto,
+  type TrainerOption,
 } from '@fitflow/shared';
 import {
   Button,
@@ -37,7 +39,7 @@ import { applyServerErrors } from '@/lib/form-errors';
 import { formatDate } from '@/lib/format';
 import { useCan } from '@/lib/use-me';
 
-type Action = 'freeze' | 'unfreeze' | 'cancel';
+type Action = 'freeze' | 'unfreeze' | 'cancel' | 'sessions';
 
 /** A member's membership history with sell/renew, freeze, unfreeze and cancel. */
 /** `readOnly`: the member was removed, so show history without actions. */
@@ -50,6 +52,7 @@ export function MembershipsCard({
 }) {
   const can = useCan();
   const canWrite = can(PERMISSIONS.MEMBERSHIPS_WRITE) && !readOnly;
+  const canLog = can(PERMISSIONS.TRAINING_WRITE) && !readOnly;
   const queryClient = useQueryClient();
   const queryKey = ['memberships', memberId];
 
@@ -107,6 +110,15 @@ export function MembershipsCard({
                     <span className="font-medium">{m.planName}</span>
                     <MembershipBadge status={m.displayStatus} />
                   </div>
+                  {m.planKind === 'PT' && (
+                    <div className="text-sm">
+                      Personal training{m.trainerName && ` with ${m.trainerName}`} ·{' '}
+                      <strong>
+                        {m.sessionsUsed} of {m.sessions}
+                      </strong>{' '}
+                      sessions used
+                    </div>
+                  )}
                   <div className="text-sm text-fg-muted">
                     {formatDate(m.startDate)} – {formatDate(m.endDate)}
                     {m.daysLeft !== null && ` · ${m.daysLeft} days left`}
@@ -119,6 +131,9 @@ export function MembershipsCard({
                     {m.joiningFeePaise > 0 && ` + ${formatINR(m.joiningFeePaise)} joining`}
                     {m.cancelReason && ` · cancelled: ${m.cancelReason}`}
                   </div>
+                  {m.planKind === 'PT' && m.sessionsUsed > 0 && (
+                    <PtSessions membershipId={m.id} onChange={refresh} />
+                  )}
                   {m.invoice && (
                     <div className="text-xs">
                       <Link
@@ -135,9 +150,21 @@ export function MembershipsCard({
                     </div>
                   )}
                 </div>
-                {canWrite && (
+                {(canWrite || canLog) && (
                   <div className="flex gap-2">
-                    {m.displayStatus === 'ACTIVE' && (
+                    {canLog &&
+                      m.planKind === 'PT' &&
+                      m.displayStatus === 'ACTIVE' &&
+                      m.sessionsUsed < (m.sessions ?? 0) && (
+                        <Button
+                          size="sm"
+                          disabled={act.isPending}
+                          onClick={() => act.mutate({ id: m.id, action: 'sessions' })}
+                        >
+                          Log a session today
+                        </Button>
+                      )}
+                    {canWrite && m.displayStatus === 'ACTIVE' && (
                       <Button
                         size="sm"
                         variant="secondary"
@@ -147,7 +174,7 @@ export function MembershipsCard({
                         Freeze
                       </Button>
                     )}
-                    {m.displayStatus === 'FROZEN' && (
+                    {canWrite && m.displayStatus === 'FROZEN' && (
                       <Button
                         size="sm"
                         variant="secondary"
@@ -157,7 +184,7 @@ export function MembershipsCard({
                         Unfreeze
                       </Button>
                     )}
-                    {['ACTIVE', 'UPCOMING', 'FROZEN'].includes(m.displayStatus) && (
+                    {canWrite && ['ACTIVE', 'UPCOMING', 'FROZEN'].includes(m.displayStatus) && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -181,7 +208,7 @@ export function MembershipsCard({
         )}
 
         {canWrite && data && (
-          <SellMembershipForm memberId={memberId} isFirst={data.total === 0} onSold={refresh} />
+          <SellMembershipForm memberId={memberId} history={items} onSold={refresh} />
         )}
       </CardContent>
     </Card>
@@ -208,11 +235,11 @@ type SellValues = z.output<typeof sellFormSchema>;
 
 function SellMembershipForm({
   memberId,
-  isFirst,
+  history,
   onSold,
 }: {
   memberId: string;
-  isFirst: boolean;
+  history: MembershipDto[];
   onSold: () => Promise<unknown>;
 }) {
   const can = useCan();
@@ -223,12 +250,17 @@ function SellMembershipForm({
     queryFn: () => api<PlanDto[]>('/plans?includeInactive=false'),
   });
   const { data: gym } = useQuery({ queryKey: ['gym'], queryFn: () => api<GymDto>('/gym') });
+  const { data: trainers } = useQuery({
+    queryKey: ['trainers'],
+    queryFn: () => api<TrainerOption[]>('/staff/trainers'),
+  });
 
   const defaultValues: SellInput = {
     memberId,
     planId: '',
     startDate: '',
     discountPaise: '0',
+    trainerId: '',
     notes: '',
     payment: { amountPaise: '', mode: 'UPI' },
   };
@@ -245,12 +277,16 @@ function SellMembershipForm({
   });
 
   const plan = plans?.find((p) => p.id === watch('planId'));
+  // Joining fee: on the first purchase of that kind (gym membership or PT), as the API does.
+  const isFirst = !history.some((m) => m.planKind === (plan?.kind ?? 'MEMBERSHIP'));
   const discount = rupeesSchema.safeParse(watch('discountPaise') ?? '0');
 
   const submit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await api<MembershipDto>('/memberships', apiJson('POST', values));
+      // The trainer field is hidden for non-PT plans but keeps its value: don't send it.
+      const body = plan?.kind === 'PT' ? values : { ...values, trainerId: undefined };
+      await api<MembershipDto>('/memberships', apiJson('POST', body));
       reset(defaultValues);
       await onSold();
     } catch (err) {
@@ -267,15 +303,32 @@ function SellMembershipForm({
             <option value="">Choose a plan…</option>
             {plans?.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} · {p.durationDays} days · {formatINR(p.pricePaise)}
+                {p.name} · {p.kind === 'PT' ? `PT, ${p.sessions} sessions in ` : ''}
+                {p.durationDays} days · {formatINR(p.pricePaise)}
               </option>
             ))}
           </Select>
         </Field>
+        {plan?.kind === 'PT' && (
+          <Field id="trainerId" label="Trainer *" error={errors.trainerId?.message}>
+            <Select id="trainerId" aria-invalid={!!errors.trainerId} {...register('trainerId')}>
+              <option value="">Choose a trainer…</option>
+              {trainers?.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field
           id="startDate"
           label="Start date"
-          hint="Blank: day after the current membership ends, or today"
+          hint={
+            plan?.kind === 'PT'
+              ? 'Blank: today'
+              : 'Blank: day after the current membership ends, or today'
+          }
           error={errors.startDate?.message}
         >
           <Input id="startDate" type="date" {...register('startDate')} />
@@ -359,5 +412,56 @@ function PriceSummary({
         : ' (no GST: bill of supply) = '}
       <strong>{formatINR(t.totalPaise)}</strong>
     </p>
+  );
+}
+
+/** A PT package's logged sessions, loaded when opened; each can be undone. */
+function PtSessions({
+  membershipId,
+  onChange,
+}: {
+  membershipId: string;
+  onChange: () => Promise<unknown>;
+}) {
+  const can = useCan();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const key = ['pt-sessions', membershipId];
+  const { data } = useQuery({
+    queryKey: key,
+    queryFn: () => api<PtSessionDto[]>(`/memberships/${membershipId}/sessions`),
+    enabled: open,
+  });
+  const undo = useMutation({
+    mutationFn: (id: string) =>
+      api<MembershipDto>(`/memberships/sessions/${id}`, { method: 'DELETE' }),
+    onSuccess: () => Promise.all([onChange(), queryClient.invalidateQueries({ queryKey: key })]),
+  });
+  return (
+    <details className="text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-fg-muted">Sessions</summary>
+      <ul className="mt-1 flex flex-col gap-1">
+        {data?.map((s) => (
+          <li key={s.id} className="flex items-center gap-2">
+            {formatDate(s.date)}
+            {s.notes && <span className="text-fg-muted">· {s.notes}</span>}
+            {s.loggedByName && <span className="text-fg-muted">· by {s.loggedByName}</span>}
+            {can(PERMISSIONS.TRAINING_WRITE) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={undo.isPending}
+                onClick={() => {
+                  if (window.confirm('Undo this session?')) undo.mutate(s.id);
+                }}
+              >
+                Undo
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {undo.isError && <p className="text-danger">{undo.error.message}</p>}
+    </details>
   );
 }

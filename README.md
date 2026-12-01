@@ -5,8 +5,9 @@ renewals, GST billing, attendance, trainers and staff, with its data kept separa
 every other gym.
 
 **Status:** Phases 0 (foundation) and 1 (front desk: members, plans, memberships, GST billing,
-attendance, enquiries, reminders, dashboard, member import) are done in first versions.
-Phase 2 (mobile app and training) is next. See [the roadmap](#roadmap).
+attendance, enquiries, reminders, dashboard, member import) and 2 (member + trainer app,
+staff logins, workout/diet plans, progress, classes, PT packages) are done in first versions.
+See [the roadmap](#roadmap).
 
 **Docs:** [CLAUDE.md](CLAUDE.md) (code map, architecture rules, how to add a module) ·
 [PLAN.md](PLAN.md) (full product plan and phase status) ·
@@ -19,7 +20,7 @@ Phase 2 (mobile app and training) is next. See [the roadmap](#roadmap).
 apps/
   api/       NestJS REST API (Swagger at /docs)
   web/       Next.js admin panel for gym owners and staff
-  mobile/    Expo member + trainer app (Phase 2, placeholder)
+  mobile/    Expo member + trainer app (see apps/mobile/README.md)
 packages/
   db/        Prisma schema, migrations, seed, tenant-isolation helpers
   shared/    Zod schemas, types, permissions and roles used by every app
@@ -83,10 +84,10 @@ because superusers ignore row-level security. The API logs a warning at startup 
 
 ## Roadmap
 
-| Phase               | Scope                                                                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0 Foundation ✅     | Monorepo, auth (password + OTP), roles, tenant isolation, audit log, members                                                                         |
-| 1 Front desk        | Plans, renewals and freezes, GST invoices, payments and Razorpay links, QR/manual check-in, enquiries, WhatsApp/SMS reminders, dashboard and reports |
-| 2 Mobile & training | Member + trainer app, workout and diet plans, progress, classes, PT packages                                                                         |
-| 3 Operations        | Biometric devices, staff HR and payroll, POS and inventory, expenses, multi-branch reports                                                           |
-| 4 SaaS layer        | Super-admin console, FitFlow pricing tiers and billing, self-serve signup                                                                            |
+| Phase                  | Scope                                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 Foundation ✅        | Monorepo, auth (password + OTP), roles, tenant isolation, audit log, members                                                                         |
+| 1 Front desk           | Plans, renewals and freezes, GST invoices, payments and Razorpay links, QR/manual check-in, enquiries, WhatsApp/SMS reminders, dashboard and reports |
+| 2 Mobile & training ✅ | Member + trainer app, workout and diet plans, progress, classes, PT packages                                                                         |
+| 3 Operations           | Biometric devices, staff HR and payroll, POS and inventory, expenses, multi-branch reports                                                           |
+| 4 SaaS layer           | Super-admin console, FitFlow pricing tiers and billing, self-serve signup                                                                            |
