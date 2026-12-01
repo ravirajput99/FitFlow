@@ -13,15 +13,18 @@ gym's data is isolated from every other gym's. India-first: INR in paise, GST, R
 WhatsApp + SMS (MSG91), +91 mobile numbers.
 
 **Status:** Phases 0 and 1 are done (first versions): settings, plans, memberships, GST billing,
-attendance, enquiries, reminders, dashboard and member import. Phase 2 (mobile + training) is in
-progress on `phase-2-mobile-training`. What was deferred is listed in PLAN.md and FEATURES.md.
+attendance, enquiries, reminders, dashboard and member import. Phase 2 (staff logins, training
+plans, progress, classes, PT packages and the Expo app) is done in first versions on
+`phase-2-mobile-training`, waiting to be merged. What was deferred is listed in PLAN.md and
+FEATURES.md.
 Each finished piece of work also gets its final report in [docs/merge-notes.md](docs/merge-notes.md).
 
 ## Stack (pinned versions, do not bump majors casually)
 
 pnpm 10 workspaces + Turborepo · NestJS 11 · Prisma 6 + PostgreSQL 16 · Next.js 15 (App
 Router) + React 19 · Tailwind 4 · TanStack Query 5 · react-hook-form + Zod 4 · Jest 29 +
-Supertest · TypeScript 5.9 · Node ≥ 20.19. Mobile (Phase 2) will be Expo.
+Supertest · TypeScript 5.9 · Node ≥ 20.19. Mobile: Expo SDK 58 + Expo Router (TypeScript 6, see
+apps/mobile/AGENTS.md: Expo APIs change every SDK, check the versioned docs).
 
 ## Setup and run
 
@@ -109,6 +112,11 @@ apps/web/src/
   components/memberships-card.tsx  member page: history, sell/renew with GST preview, freeze/cancel
   components/program-form.tsx    workout (days → exercises) / diet (meals) editor with nested useFieldArray
   components/training-cards.tsx  member page: current plans, progress table + entry form
+apps/mobile/src/                 Expo app (members + trainers); README there for running it
+  lib/api.ts                     fetch wrapper: bearer token, one shared refresh on 401, tokens in SecureStore
+  lib/auth.tsx                   AuthProvider / useAuth / useUser
+  app/                           routes: index (redirect by role), login (OTP), member/* tabs, trainer/* tabs, client/[id]
+  components/ui.tsx              Screen, Card, Button, Input… (plain React Native, no UI kit)
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
   prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls), *_training(+_rls, which also grants Phase 2 permissions to existing roles), *_classes_pt(+_rls)
@@ -238,6 +246,11 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   Two processes running it is safe (reminders are unique per member, kind and day; sending claims
   each row first) but does the work twice: move it to BullMQ before running several API instances.
 - Rate-limit storage is in memory, so it is per API instance. Add a Redis store before running multiple instances.
+- `@types/react` is pinned once for the whole workspace (root `pnpm.overrides`). Next.js resolves
+  React types from the hoisted copy, so a second version (e.g. from the Expo app) breaks the
+  web typecheck. Bump it for web and mobile together.
+- Mobile checks: `pnpm --filter @fitflow/mobile bundle` builds the Android JS bundle (CI runs
+  it); it does not compile native code. Add Expo packages with `npx expo install`.
 - Windows: if `pnpm` is not found, run `corepack enable` from an admin shell.
 - The database must be UTF-8 (Indian-language names, ₹). `init.sql` and `pnpm db:embedded` now
   force it; a `.pgdata` folder created before 2026-11-27 is WIN1252 on Windows: delete or rename

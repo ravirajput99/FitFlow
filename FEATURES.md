@@ -206,9 +206,28 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
 - ⏸ **Deferred:** class attendance marking, telling a waitlisted member they got a place,
   trainer commission, recurring PT schedules.
 
+### Phase 2, slice 3: The member and trainer app (Expo)
+
+Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
+
+- **One Expo app** (SDK 58, Expo Router) in `apps/mobile`; members and trainers sign in with
+  gym ID + mobile + code. Owners and front-desk staff are pointed to the web panel.
+- **Members:** home (membership, days left, dues, trainer, PT packages, last visit),
+  check-in QR (refreshes every minute), workout and diet plan, class booking with waitlist
+  for the next 7 days, progress.
+- **Trainers:** PT clients and assigned members; a client's health notes, PT sessions (log
+  today's), plans (give one from a template), measurements (add); today's classes and who is
+  coming.
+- **Sessions:** tokens in the phone's secure storage; one shared refresh for parallel 401s
+  (refresh tokens rotate); only a refused refresh signs out.
+- **Checks:** typecheck, lint, `expo-doctor`, and an Android JS bundle (Metro) that CI now
+  builds too. `@types/react` is pinned to one version for the whole workspace.
+- ⏸ **Deferred:** paying/renewing in the app (Razorpay), push notifications, progress photos
+  and charts, offline mode, store builds (EAS) and app icons/branding.
+
 ## 🔨 In progress
 
-- **Phase 2, slice 3:** the Expo app for members and trainers.
+Nothing. Phase 2 is done in first versions; next is Phase 3 or the "Before production" list.
 
 ## ⏭ Upcoming
 
@@ -219,8 +238,8 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
 
 ### Phase 2: Mobile and training
 
-- Remaining after slices 2 and 3: in-app payment and renewal (needs Razorpay), push
-  notifications, progress photos.
+- Left from Phase 2: in-app payment and renewal (needs Razorpay), push notifications,
+  progress photos, class attendance, waitlist notifications, trainer commission.
 
 ### Phase 3: Operations depth
 

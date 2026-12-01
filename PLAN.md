@@ -53,7 +53,7 @@ is organised and the rules to follow, see [CLAUDE.md](CLAUDE.md).
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | 0 Foundation        | Monorepo, docker-compose, CI, Prisma schema + RLS, auth (password + OTP), RBAC, audit log, members CRUD, admin web shell, Swagger                                                | ✅ Done                                 |
 | 1 Front desk MVP    | See breakdown below                                                                                                                                                              | ✅ Done (first versions; see "Not yet") |
-| 2 Mobile & training | Expo app (member + trainer flows), exercise library, workout/diet builders, progress, classes + booking/waitlist, PT packages and sessions                                       | 🔨 In progress (see breakdown)          |
+| 2 Mobile & training | Expo app (member + trainer flows), exercise library, workout/diet builders, progress, classes + booking/waitlist, PT packages and sessions                                       | ✅ Done (first versions; see breakdown) |
 | 3 Operations depth  | Biometric devices + access rules, staff HR/payroll, POS + inventory, expenses + P&L, multi-branch reports, campaigns, referrals, coupons                                         | Planned                                 |
 | 4 SaaS layer        | Super-admin console, SaaS tiers + feature flags, Razorpay Subscriptions for gyms, message-credit wallet, impersonation, usage analytics, self-serve signup + trial, landing site | Planned                                 |
 
@@ -117,9 +117,9 @@ shared schemas, API module with audit, e2e (RBAC + isolation), web pages.
 2. ✅ **Classes and PT (slice 2).** Weekly class timetable, booking with capacity and
    waitlist; PT packages sold like plans (sessions + trainer) and session logging. **Not
    yet:** class attendance, waitlist notifications, trainer commission.
-3. **Expo app (slice 3).** One app: members (status, QR, plans, progress, classes) and trainers
-   (clients, plans, measurements, PT sessions). **Not yet:** pay/renew in the app (Razorpay),
-   push notifications.
+3. ✅ **Expo app (slice 3).** One app: members (status, QR, plans, progress, classes) and
+   trainers (clients, plans, measurements, PT sessions). **Not yet:** pay/renew in the app
+   (Razorpay), push notifications, store builds.
 
 Before production (Phase 1 exit): Redis-backed rate limiting, MSG91 OTP, error monitoring,
 backups, and the production checklist in docs/SECURITY.md.
