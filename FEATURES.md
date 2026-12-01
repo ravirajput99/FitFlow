@@ -162,7 +162,7 @@ Commit `9700c93` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Phase 2, slice 1: Staff, training plans, progress, member-app API
 
-Commit (hash recorded in a follow-up) on `phase-2-mobile-training`, branched off
+Commit `b98ef94` on `phase-2-mobile-training`, branched off
 `phase-1-front-desk` (pushed, not yet merged).
 
 - **Staff logins:** owners and managers add managers (owner only), receptionists and trainers;
@@ -187,7 +187,7 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`, branched off
 
 ### Phase 2, slice 2: Classes and personal training
 
-Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
+Commit `98e01d3` on `phase-2-mobile-training`.
 
 - **Classes:** weekly timetable (days, start time, length, places, trainer). Staff book a
   member into a day's session; when it is full the booking joins the waitlist, and a cancel
@@ -208,7 +208,7 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
 
 ### Phase 2, slice 3: The member and trainer app (Expo)
 
-Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
+Commit `40cd05e` on `phase-2-mobile-training`.
 
 - **One Expo app** (SDK 58, Expo Router) in `apps/mobile`; members and trainers sign in with
   gym ID + mobile + code. Owners and front-desk staff are pointed to the web panel.
@@ -227,7 +227,7 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
 
 ### Phase 2 review fixes (ponytail review of the whole branch)
 
-Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
+Commit `59ac74f` on `phase-2-mobile-training`.
 
 - Unfreezing a membership moved every later package of the member: a PT package's freeze
   pushed the gym renewal (the member was refused at the door). Now only a gym membership's

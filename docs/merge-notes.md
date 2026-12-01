@@ -6,6 +6,84 @@ to check, what was left out and what to watch when merging.
 
 ---
 
+## Phase 2: mobile and training (branch `phase-2-mobile-training`)
+
+Written 2026-12-01. Commits `b98ef94` (slice 1), `98e01d3` (slice 2), `40cd05e` (slice 3),
+`59ac74f` (review fixes) and the follow-up that records the hashes.
+**Built on `phase-1-front-desk`, not on `main`.** Merge Phase 1 first. If you open the pull
+request against `phase-1-front-desk`, GitHub moves it to `main` when that branch is merged
+and deleted; or open it against `main` after Phase 1 is in.
+
+**What came in**
+
+- **Staff logins (web, Staff page):** add managers (owner only), receptionists and trainers;
+  switch a login off or on; reset a password (both sign the person out). Trainers sign in to
+  the app with their mobile; the others use email + password.
+- **Training (web, Training page + member page):** exercise library (36 common exercises in
+  one click), workout and diet templates, a plan per member (a new one replaces the old and
+  keeps it as history), body measurements with BMI and weight change, a personal trainer per
+  member.
+- **Classes (web, Classes page):** weekly timetable; book members into a day's session; full
+  sessions get a waitlist that moves up when someone cancels or places are added.
+- **Personal training:** a plan can be a PT package (number of sessions + trainer). Sold like a
+  membership with an invoice, runs next to the gym membership, never decides entry. Trainers
+  log and undo sessions.
+- **Member-app API** (`/v1/me/*`): home, plans, progress, classes (book/cancel own), and a
+  signed check-in QR that changes every 2 minutes; the desk scanner reads it like a member code.
+- **The app (`apps/mobile`, Expo SDK 58):** members see their membership, dues, PT, the QR,
+  their plan, classes and progress; trainers see their clients, log PT sessions, give plans
+  from templates, add measurements and see today's classes.
+- **Permissions:** new `training.read/write` and `classes.read/write`. Trainers now coach
+  (training + classes read); receptionists get classes. A migration adds these to the system
+  roles of gyms that already exist.
+
+**Review:** a separate ponytail review of the whole branch found 6 issues, all fixed, with tests:
+
+1. Unfreezing a PT package pushed the member's next gym membership out by the frozen days,
+   so they were refused at the door. Only a gym membership's freeze moves later gym
+   memberships now.
+2. Raising a class's capacity gave the new places to new bookers instead of the waitlist.
+3. The sell form kept a trainer picked for a PT plan after switching to a gym plan, and the
+   sale failed with no message.
+4. The trainer dropdown could show "None" for a member who has a trainer.
+5. No test proved that parallel bookings can't overfill a class or that parallel session logs
+   can't exceed a package. Both are tested now.
+6. PT invoices said "membership"; they now list the personal-training sessions.
+
+**Checks:** build, typecheck, lint and unit tests 21/21 tasks (shared 22, db 5, web 4, API 9);
+API e2e 86/86 in 9 suites (2 new: training, classes-pt); `expo-doctor` 20/20; the Android
+JavaScript bundle builds (now also in CI). Live run through the web proxy: the Staff, Training
+and Classes pages load; adding a trainer, starter exercises, a template (edit and delete
+through the proxy), a class and a PT plan all work.
+
+**Left out (in PLAN.md / FEATURES.md):** paying or renewing in the app (needs Razorpay), push
+notifications, progress photos and charts, members logging their own workouts, class
+attendance, telling a waitlisted member they got a place, trainer commission, app store builds
+and app branding (the app still uses Expo's template icons).
+
+**When you merge / pull**
+
+- Run `pnpm install` and `pnpm db:deploy` (4 new migrations; one grants the new permissions
+  to existing roles, so staff see the new pages after their next sign-in, within 15 minutes).
+- The root `package.json` now pins `@types/react` for the whole workspace
+  (`pnpm.overrides`). Without it the Expo app's newer React types broke the web typecheck.
+  Upgrade web and mobile together.
+- The app uses TypeScript 6 (Expo's choice); the rest of the repo stays on 5.9.
+- To try the app: copy `apps/mobile/.env.example` to `apps/mobile/.env`, run `pnpm dev`, then
+  `pnpm --filter @fitflow/mobile start`. The demo gym has no trainer: add one on the Staff page.
+- CI now runs `pnpm --filter @fitflow/mobile bundle` (about a minute).
+- My live check added test data to the local demo gym: a switched-off trainer "Live Trainer",
+  a class "Live Zumba …", a PT plan "Live PT …" and the 36 starter exercises.
+- Windows: `pnpm` wasn't on PATH in my shell; `corepack enable` (admin) or
+  `corepack enable --install-directory <folder on PATH>` fixes it. Stop `pnpm dev` before
+  `pnpm db:generate`, or Windows locks the Prisma engine file.
+
+**Not checked:** the app on a real phone or emulator (only typecheck, lint, `expo-doctor` and
+the JS bundle; native code was not compiled), a click-through of the new web pages in a real
+browser, and CI on GitHub (no `gh` CLI here).
+
+---
+
 ## Phase 1: front desk (branch `phase-1-front-desk`)
 
 Written 2026-12-01. Last commits `9700c93` (slice 3) and `79b16b4` (hash record).
