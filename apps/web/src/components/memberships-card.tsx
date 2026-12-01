@@ -284,7 +284,9 @@ function SellMembershipForm({
   const submit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await api<MembershipDto>('/memberships', apiJson('POST', values));
+      // The trainer field is hidden for non-PT plans but keeps its value: don't send it.
+      const body = plan?.kind === 'PT' ? values : { ...values, trainerId: undefined };
+      await api<MembershipDto>('/memberships', apiJson('POST', body));
       reset(defaultValues);
       await onSold();
     } catch (err) {

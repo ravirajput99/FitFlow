@@ -256,6 +256,23 @@ test('classes: days are de-duplicated and sorted; time is HH:MM', () => {
   assert.equal(classCreateSchema.safeParse({ ...c, daysOfWeek: [] }).success, false);
 });
 
+test('PT packages are invoiced as sessions', () => {
+  const pt = {
+    name: 'PT 12',
+    kind: 'PT' as const,
+    sessions: 12,
+    durationDays: 60,
+    pricePaise: 100,
+    joiningFeePaise: 0,
+    taxRateBps: 1800,
+    sacCode: '999723',
+  };
+  assert.equal(
+    membershipChargeLines(pt, 0, false)[0]?.description,
+    'PT 12: 12 personal-training sessions (60 days)',
+  );
+});
+
 test('BMI', () => {
   assert.equal(bmi(70, 170), 24.2);
 });

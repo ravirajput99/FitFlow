@@ -122,19 +122,21 @@ export function MemberForm({
           </Field>
           {text('dateOfBirth', 'Date of birth', { type: 'date' })}
 
-          <Field id="trainerId" label="Personal trainer" error={errors.trainerId?.message}>
-            <Select id="trainerId" {...register('trainerId')}>
-              <option value="">None</option>
-              {member?.trainerId && !trainers?.some((t) => t.id === member.trainerId) && (
-                <option value={member.trainerId}>Former trainer</option>
-              )}
-              {trainers?.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {trainers && (
+            <Field id="trainerId" label="Personal trainer" error={errors.trainerId?.message}>
+              <Select id="trainerId" {...register('trainerId')}>
+                <option value="">None</option>
+                {member?.trainerId && !trainers.some((t) => t.id === member.trainerId) && (
+                  <option value={member.trainerId}>Former trainer</option>
+                )}
+                {trainers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
 
           <Field
             id="address"

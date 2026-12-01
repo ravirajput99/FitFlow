@@ -88,18 +88,37 @@ export class ClassesService {
     return toClassDto(created);
   }
 
+  /** More places first go to the people already waiting, for every coming day. */
   async update(id: string, input: ClassUpdate): Promise<ClassDto> {
+    const gymId = this.db.gymId;
     const before = await this.db.client.gymClass.findFirst({ where: { id } });
     if (!before) throw new NotFoundException('Class not found');
     if (input.trainerId && input.trainerId !== before.trainerId) {
       await assertActiveTrainer(this.db.client, input.trainerId);
     }
-    const after = await this.db.client.gymClass.update({
-      where: { id },
-      data: input,
-      include: WITH_TRAINER,
+    const today = fromDateOnly(await this.db.today());
+    const after = await this.db.transaction(async (tx) => {
+      await lockClass(tx, id);
+      const updated = await tx.gymClass.update({
+        where: { id, gymId },
+        data: input,
+        include: WITH_TRAINER,
+      });
+      if (updated.capacity > before.capacity) {
+        const days = await tx.classBooking.findMany({
+          where: { gymId, classId: id, status: 'WAITLIST', date: { gte: today } },
+          distinct: ['date'],
+          select: { date: true },
+        });
+        for (const { date } of days)
+          await promoteFromWaitlist(tx, gymId, id, date, updated.capacity);
+      }
+      await this.audit.record(
+        { action: 'update', entity: 'GymClass', entityId: id, before, after: updated },
+        tx,
+      );
+      return updated;
     });
-    await this.audit.record({ action: 'update', entity: 'GymClass', entityId: id, before, after });
     return toClassDto(after);
   }
 
@@ -254,7 +273,9 @@ export class ClassesService {
         data: { status: 'CANCELLED' },
         include: WITH_MEMBER,
       });
-      if (before.status === 'BOOKED') await promoteFromWaitlist(tx, gymId, before);
+      if (before.status === 'BOOKED') {
+        await promoteFromWaitlist(tx, gymId, before.classId, before.date, before.class.capacity);
+      }
       await this.audit.record(
         { action: 'cancel', entity: 'ClassBooking', entityId: id, before, after: cancelled },
         tx,
@@ -270,18 +291,27 @@ async function lockClass(tx: Prisma.TransactionClient, classId: string) {
   await tx.$executeRaw`SELECT 1 FROM "GymClass" WHERE "id" = ${classId} FOR NO KEY UPDATE`;
 }
 
-/** A freed place goes to the longest-waiting member, if the class is not over capacity. */
+/** Fills the free places of one day's session from its waitlist, longest-waiting first. */
 async function promoteFromWaitlist(
   tx: Prisma.TransactionClient,
   gymId: string,
-  freed: ClassBooking & { class: { capacity: number } },
+  classId: string,
+  date: Date,
+  capacity: number,
 ) {
-  const where = { gymId, classId: freed.classId, date: freed.date };
+  const where = { gymId, classId, date };
   const booked = await tx.classBooking.count({ where: { ...where, status: 'BOOKED' } });
-  if (booked >= freed.class.capacity) return;
-  const next = await tx.classBooking.findFirst({
+  if (booked >= capacity) return;
+  const next = await tx.classBooking.findMany({
     where: { ...where, status: 'WAITLIST' },
     orderBy: { updatedAt: 'asc' },
+    take: capacity - booked,
+    select: { id: true },
   });
-  if (next) await tx.classBooking.update({ where: { id: next.id }, data: { status: 'BOOKED' } });
+  if (next.length) {
+    await tx.classBooking.updateMany({
+      where: { gymId, id: { in: next.map((b) => b.id) } },
+      data: { status: 'BOOKED' },
+    });
+  }
 }

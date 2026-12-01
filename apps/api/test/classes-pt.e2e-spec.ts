@@ -143,6 +143,32 @@ describe('Classes and personal training', () => {
       expect((await book(a.id).expect(201)).body.status).toBe('WAITLIST');
     });
 
+    it('gives new places to the waitlist first when capacity goes up', async () => {
+      const cls = await newClass({ name: 'Pilates', capacity: 1 });
+      const [a, b, c, d] = [await member(), await member(), await member(), await member()];
+      const book = (memberId: string) =>
+        as(frontDesk).post(`/v1/classes/${cls.id}/bookings`, { memberId, date: tomorrow });
+      for (const m of [a, b, c]) await book(m.id).expect(201);
+      await as(owner).patch(`/v1/classes/${cls.id}`, { capacity: 3 }).expect(200);
+      const roster = (
+        await as(frontDesk).get(`/v1/classes/${cls.id}/bookings?date=${tomorrow}`).expect(200)
+      ).body as { status: string }[];
+      expect(roster.map((r) => r.status)).toEqual(['BOOKED', 'BOOKED', 'BOOKED']);
+      expect((await book(d.id).expect(201)).body.status).toBe('WAITLIST');
+    });
+
+    it('never overfills a class when people book at the same moment', async () => {
+      const cls = await newClass({ name: 'Boxing', capacity: 1 });
+      const people = await Promise.all([member(), member(), member()]);
+      const results = await Promise.all(
+        people.map((m) =>
+          as(frontDesk).post(`/v1/classes/${cls.id}/bookings`, { memberId: m.id, date: tomorrow }),
+        ),
+      );
+      expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+      expect(results.filter((r) => r.body.status === 'BOOKED')).toHaveLength(1);
+    });
+
     it('refuses bookings without a membership, on days the class is off, or too far ahead', async () => {
       const tomorrowDow = dayOfWeek(tomorrow);
       const cls = await newClass({ name: 'Yoga', daysOfWeek: [(tomorrowDow + 1) % 7] });
@@ -281,6 +307,52 @@ describe('Classes and personal training', () => {
       ).body;
       expect(home.membership.planName).toBe('Monthly');
       expect(home.ptPackages).toMatchObject([{ id: pt.id, sessionsUsed: 1, sessions: 2 }]);
+    });
+
+    it('never logs more sessions than the package has, even at the same moment', async () => {
+      const m = await member();
+      const pt = (
+        await as(frontDesk)
+          .post('/v1/memberships', { memberId: m.id, planId: ptPlan.id, trainerId: trainer.id })
+          .expect(201)
+      ).body;
+      const results = await Promise.all(
+        [1, 2, 3].map(() => as(trainer.token).post(`/v1/memberships/${pt.id}/sessions`, {})),
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([201, 201, 409]);
+    });
+
+    it('invoices PT as sessions, and unfreezing it leaves the gym renewal alone', async () => {
+      const today = todayIn('Asia/Kolkata');
+      const m = await member();
+      const renewal = (
+        await as(frontDesk)
+          .post('/v1/memberships', { memberId: m.id, planId: monthly.id })
+          .expect(201)
+      ).body;
+      const pt = (
+        await as(frontDesk)
+          .post('/v1/memberships', {
+            memberId: m.id,
+            planId: ptPlan.id,
+            trainerId: trainer.id,
+            startDate: addDays(today, -10),
+          })
+          .expect(201)
+      ).body;
+      const invoice = (await as(owner).get(`/v1/invoices/${pt.invoice.id}`).expect(200)).body;
+      expect(invoice.lines[0].description).toBe(
+        'PT 2 sessions: 2 personal-training sessions (30 days)',
+      );
+
+      await as(frontDesk)
+        .post(`/v1/memberships/${pt.id}/freeze`, { fromDate: addDays(today, -5) })
+        .expect(200);
+      const resumed = (await as(frontDesk).post(`/v1/memberships/${pt.id}/unfreeze`).expect(200))
+        .body;
+      expect(resumed.endDate).toBe(addDays(pt.endDate, 5));
+      const after = (await as(frontDesk).get(`/v1/memberships/${renewal.id}`).expect(200)).body;
+      expect([after.startDate, after.endDate]).toEqual([renewal.startDate, renewal.endDate]);
     });
 
     it('does not let a PT package alone open the door', async () => {

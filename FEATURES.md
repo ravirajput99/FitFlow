@@ -225,6 +225,23 @@ Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
 - ⏸ **Deferred:** paying/renewing in the app (Razorpay), push notifications, progress photos
   and charts, offline mode, store builds (EAS) and app icons/branding.
 
+### Phase 2 review fixes (ponytail review of the whole branch)
+
+Commit (hash recorded in a follow-up) on `phase-2-mobile-training`.
+
+- Unfreezing a membership moved every later package of the member: a PT package's freeze
+  pushed the gym renewal (the member was refused at the door). Now only a gym membership's
+  freeze moves later gym memberships.
+- Raising a class's capacity let new bookers skip the waitlist. The new places now go to the
+  people already waiting, for every coming day; a cancel fills all free places too.
+- The sell form kept a trainer picked for a PT plan after switching to a gym plan, and the
+  sale failed with no message. The trainer is now only sent for PT plans.
+- The trainer dropdown could show "None" for a member who has a trainer (option swapped
+  under the form while the list loaded). It now renders once the list is there.
+- PT invoices said "membership"; they now read "<plan>: N personal-training sessions".
+- Tests for parallel class bookings (never overfill) and parallel PT session logs (never
+  exceed the package).
+
 ## 🔨 In progress
 
 Nothing. Phase 2 is done in first versions; next is Phase 3 or the "Before production" list.

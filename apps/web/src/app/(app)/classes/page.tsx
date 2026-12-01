@@ -305,19 +305,21 @@ function ClassForm({ cls, onDone }: { cls: ClassDto | null; onDone: () => void }
       <Field id="c-name" label="Name *" error={errors.name?.message}>
         <Input id="c-name" aria-invalid={!!errors.name} {...register('name')} />
       </Field>
-      <Field id="c-trainer" label="Trainer" error={errors.trainerId?.message}>
-        <Select id="c-trainer" {...register('trainerId')}>
-          <option value="">None</option>
-          {cls?.trainerId && !trainers?.some((t) => t.id === cls.trainerId) && (
-            <option value={cls.trainerId}>{cls.trainerName ?? 'Former trainer'}</option>
-          )}
-          {trainers?.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {trainers && (
+        <Field id="c-trainer" label="Trainer" error={errors.trainerId?.message}>
+          <Select id="c-trainer" {...register('trainerId')}>
+            <option value="">None</option>
+            {cls?.trainerId && !trainers.some((t) => t.id === cls.trainerId) && (
+              <option value={cls.trainerId}>{cls.trainerName ?? 'Former trainer'}</option>
+            )}
+            {trainers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <Field id="c-capacity" label="Places *" error={errors.capacity?.message}>
         <Input id="c-capacity" inputMode="numeric" {...register('capacity')} />
       </Field>

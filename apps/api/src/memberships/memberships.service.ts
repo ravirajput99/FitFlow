@@ -211,7 +211,8 @@ export class MembershipsService {
 
   /**
    * Resumes a frozen membership. The end date moves out by the days spent frozen, and any
-   * renewals already sold after it move by the same amount so they still follow on.
+   * renewals already sold after a gym membership move by the same amount so they still
+   * follow on. PT packages never chain, so unfreezing one moves nothing else.
    */
   async unfreeze(id: string): Promise<MembershipDto> {
     return this.change(id, 'unfreeze', async (tx, m, today) => {
@@ -219,12 +220,13 @@ export class MembershipsService {
         throw new ConflictException('This membership is not frozen');
       }
       const days = Math.max(0, daysBetween(toDateOnly(m.frozenFrom), today));
-      if (days > 0) {
+      if (days > 0 && m.plan.kind === 'MEMBERSHIP') {
         const later = await tx.membership.findMany({
           where: {
             gymId: m.gymId,
             memberId: m.memberId,
             status: { not: 'CANCELLED' },
+            plan: { kind: 'MEMBERSHIP' },
             startDate: { gt: m.endDate },
           },
         });
