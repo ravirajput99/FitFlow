@@ -160,9 +160,35 @@ Commit `9700c93` on `phase-1-front-desk` (pushed, not yet merged into `main`).
   - Follow-up history, trial passes, lead-ad capture.
   - Reading `.xlsx` files directly; more report types.
 
+### Phase 2, slice 1: Staff, training plans, progress, member-app API
+
+Commit (hash recorded in a follow-up) on `phase-2-mobile-training`, branched off
+`phase-1-front-desk` (pushed, not yet merged).
+
+- **Staff logins:** owners and managers add managers (owner only), receptionists and trainers;
+  switch a login off or on; reset a password. Both end the person's sessions. Trainers sign
+  in to the app with their mobile (OTP); others use email + password.
+- **Roles:** new permissions `training.read/write` and `classes.read/write`. Trainers now
+  coach (training read + write, classes read); receptionists get classes. A migration grants
+  them to the system roles of existing gyms.
+- **Personal trainer per member,** chosen on the member form; trainers can list their clients.
+- **Exercise library:** add, edit, retire; video link (http/https only); one click adds 36
+  common exercises.
+- **Workout and diet plans:** templates, and a plan per member started blank or from a
+  template. A new plan replaces the member's current one and keeps the old one as history.
+  Exercise names are copied into the plan.
+- **Progress:** weight, height, body fat and five body measurements per day; BMI from the
+  latest height; weight change since the first entry.
+- **Member-app API** (`/v1/me/*`): home (membership, dues, trainer, last visit), current
+  plans, progress, and a check-in QR code. The code is signed and changes every 2 minutes;
+  the desk scanner reads it like a member code.
+- ⏸ **Deferred:** progress photos (need file storage), charts beyond the weight change,
+  members logging their own workouts, exercise images.
+
 ## 🔨 In progress
 
-Nothing yet. Next up: Phase 2 (see below).
+- **Phase 2, slice 2:** classes (timetable, booking, waitlist) and personal-training packages.
+- **Phase 2, slice 3:** the Expo app for members and trainers.
 
 ## ⏭ Upcoming
 
@@ -173,13 +199,8 @@ Nothing yet. Next up: Phase 2 (see below).
 
 ### Phase 2: Mobile and training
 
-- **Expo app with two experiences:**
-  - Members: membership status, pay and renew, QR check-in, notifications.
-  - Trainers: clients, sessions.
-- **Training content:** exercise library; workout and diet plan builders.
-- **Progress tracking:** measurements, weight, BMI, body fat, photos, charts.
-- **Classes:** timetable, capacity, booking and waitlist.
-- **Personal training:** PT packages and sessions.
+- Remaining after slices 2 and 3: in-app payment and renewal (needs Razorpay), push
+  notifications, progress photos.
 
 ### Phase 3: Operations depth
 

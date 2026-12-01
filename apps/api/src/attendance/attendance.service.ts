@@ -12,8 +12,11 @@ import {
   type Paginated,
 } from '@fitflow/shared';
 import { callerCan } from '../common/request-context';
+import { env } from '../config/env';
 import { WITH_PLAN_NAME, toMembershipDto } from '../memberships/membership.mapper';
+import { memberDuePaise } from '../invoices/dues';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { memberIdFromCheckInCode } from './check-in-code';
 
 /** A second scan of the same member within this window returns the first check-in. */
 const REPEAT_WINDOW_MS = 10 * 60 * 1000;
@@ -73,7 +76,9 @@ export class AttendanceService {
         endDate: membership.endDate,
         daysLeft: membership.daysLeft!,
       },
-      duePaise: callerCan(PERMISSIONS.BILLING_READ) ? await this.duePaise(member.id) : null,
+      duePaise: callerCan(PERMISSIONS.BILLING_READ)
+        ? await memberDuePaise(this.db.client, member.id)
+        : null,
     };
   }
 
@@ -95,11 +100,18 @@ export class AttendanceService {
     return { items: rows.map(toCheckInDto), page: query.page, pageSize: query.pageSize, total };
   }
 
-  /** Member code (any case, e.g. from a scanner) or a mobile number shared by one member. */
+  /**
+   * The member app's QR code, a member code (any case, e.g. from a scanner) or a mobile
+   * number shared by one member.
+   */
   private async findMember(code: string) {
+    const fromApp = memberIdFromCheckInCode(env().JWT_ACCESS_SECRET, code);
     const phone = normalizeIndianMobile(code);
     const matches = await this.db.client.member.findMany({
-      where: { deletedAt: null, ...(phone ? { phone } : { memberCode: code.toUpperCase() }) },
+      where: {
+        deletedAt: null,
+        ...(fromApp ? { id: fromApp } : phone ? { phone } : { memberCode: code.toUpperCase() }),
+      },
       select: { id: true },
       take: 2,
     });
@@ -108,14 +120,6 @@ export class AttendanceService {
       throw new ConflictException('Several members share this mobile number. Use the member code.');
     }
     return matches[0]!;
-  }
-
-  private async duePaise(memberId: string): Promise<number> {
-    const sums = await this.db.client.invoice.aggregate({
-      where: { memberId, status: { in: ['UNPAID', 'PARTLY_PAID'] } },
-      _sum: { totalPaise: true, paidPaise: true },
-    });
-    return (sums._sum.totalPaise ?? 0) - (sums._sum.paidPaise ?? 0);
   }
 }
 

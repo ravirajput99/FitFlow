@@ -20,6 +20,7 @@ export function toMemberDto(m: Member): MemberDto {
     medicalNotes: m.medicalNotes,
     tags: m.tags,
     branchId: m.branchId,
+    trainerId: m.trainerId,
     photoUrl: m.photoUrl,
     joinedAt: m.joinedAt.toISOString(),
     createdAt: m.createdAt.toISOString(),

@@ -15,3 +15,6 @@ export * from './schemas/invoice';
 export * from './schemas/attendance';
 export * from './schemas/lead';
 export * from './schemas/report';
+export * from './schemas/staff';
+export * from './schemas/training';
+export * from './schemas/me';

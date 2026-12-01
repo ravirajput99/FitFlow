@@ -27,7 +27,7 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, RoleTemplate> = {
   RECEPTIONIST: {
     key: 'RECEPTIONIST',
     name: 'Receptionist',
-    description: 'Front desk: members, renewals, payments, check-ins and enquiries',
+    description: 'Front desk: members, renewals, payments, check-ins, enquiries and classes',
     permissions: [
       P.MEMBERS_READ,
       P.MEMBERS_WRITE,
@@ -40,13 +40,23 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, RoleTemplate> = {
       P.ATTENDANCE_WRITE,
       P.LEADS_READ,
       P.LEADS_WRITE,
+      P.CLASSES_READ,
+      P.CLASSES_WRITE,
     ],
   },
   TRAINER: {
     key: 'TRAINER',
     name: 'Trainer',
-    description: 'Sees members and attendance to coach assigned clients',
-    permissions: [P.MEMBERS_READ, P.PLANS_READ, P.MEMBERSHIPS_READ, P.ATTENDANCE_READ],
+    description: 'Coaches clients: workouts, diets, progress, PT sessions and classes',
+    permissions: [
+      P.MEMBERS_READ,
+      P.PLANS_READ,
+      P.MEMBERSHIPS_READ,
+      P.ATTENDANCE_READ,
+      P.TRAINING_READ,
+      P.TRAINING_WRITE,
+      P.CLASSES_READ,
+    ],
   },
   MEMBER: {
     key: 'MEMBER',

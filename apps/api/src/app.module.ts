@@ -10,12 +10,15 @@ import { GymModule } from './gym/gym.module';
 import { HealthController } from './health/health.controller';
 import { JobsModule } from './jobs/jobs.module';
 import { LeadsModule } from './leads/leads.module';
+import { MeModule } from './me/me.module';
 import { MembersModule } from './members/members.module';
 import { MembershipsModule } from './memberships/memberships.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PlansModule } from './plans/plans.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ReportsModule } from './reports/reports.module';
+import { StaffModule } from './staff/staff.module';
+import { TrainingModule } from './training/training.module';
 
 @Module({
   imports: [
@@ -32,6 +35,9 @@ import { ReportsModule } from './reports/reports.module';
     ReportsModule,
     NotificationsModule,
     JobsModule,
+    StaffModule,
+    TrainingModule,
+    MeModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaExceptionFilter }],
