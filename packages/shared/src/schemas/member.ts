@@ -45,14 +45,43 @@ export type MemberCreate = z.output<typeof memberCreateSchema>;
 export const memberUpdateSchema = z.object(memberFields('update')).partial();
 export type MemberUpdate = z.output<typeof memberUpdateSchema>;
 
-/** Bulk import (from a CSV): all rows are checked; nothing is saved unless every row is valid. */
+/**
+ * The membership a member already has in the gym's previous software. It keeps its dates and
+ * gets no invoice: it was billed there.
+ */
+export const importedMembershipSchema = z
+  .object({
+    planId: z.string().min(1, 'Pick a plan').max(40),
+    startDate: isoDateSchema,
+    endDate: isoDateSchema,
+  })
+  .refine((m) => m.endDate >= m.startDate, {
+    path: ['endDate'],
+    message: 'Ends before it starts',
+  });
+
+export const memberImportRowSchema = memberCreateSchema
+  .omit({ branchId: true, trainerId: true })
+  .extend({ membership: importedMembershipSchema.optional() });
+
+/**
+ * Bulk import (a spreadsheet, often from another gym software). Each request is all or
+ * nothing; the web app sends a big file in parts of 500.
+ */
 export const memberImportSchema = z.object({
   rows: z
-    .array(memberCreateSchema.omit({ branchId: true, trainerId: true }))
+    .array(memberImportRowSchema)
     .min(1, 'The file has no members')
-    .max(500, 'Import at most 500 members at a time'),
+    .max(500, 'Send at most 500 members at a time'),
 });
 export type MemberImport = z.output<typeof memberImportSchema>;
+
+export interface MemberImportResult {
+  created: number;
+  codes: string[];
+  /** Rows of this request whose mobile already belongs to a member: left as they are. */
+  skipped: { row: number; memberCode: string }[];
+}
 
 export const memberListQuerySchema = paginationQuerySchema.extend({
   search: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),

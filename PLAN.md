@@ -105,8 +105,11 @@ shared schemas, API module with audit, e2e (RBAC + isolation), web pages.
    message limits, editable templates.
 8. ✅ **Dashboard & reports.** Owner summary (active members, check-ins, collections, dues,
    ending soon without renewal, follow-ups, reminders) and payments CSV export for Excel.
-9. ✅ **Member import** from CSV (Excel "Save as CSV"), all-or-nothing, errors per row, rows that
-   are already members refused. **Not yet:** reading `.xlsx` directly.
+9. ✅ **Member import**, also for gyms moving from another software: Excel `.xlsx` or CSV as
+   exported, columns matched from their headings, current memberships with their dates (no
+   invoice), any size (sent 500 rows at a time), rows to fix downloadable, members already in
+   FitFlow skipped. **Not yet:** old dues as an opening balance, payment and attendance
+   history, old `.xls` files.
 
 ### Phase 2 breakdown
 

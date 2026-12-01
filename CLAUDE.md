@@ -14,8 +14,9 @@ WhatsApp + SMS (MSG91), +91 mobile numbers.
 
 **Status:** Phases 0 and 1 are done (first versions): settings, plans, memberships, GST billing,
 attendance, enquiries, reminders, dashboard and member import. Phase 2 (staff logins, training
-plans, progress, classes, PT packages and the Expo app) is done in first versions on
-`phase-2-mobile-training`, waiting to be merged. What was deferred is listed in PLAN.md and
+plans, progress, classes, PT packages and the Expo app) is done in first versions and merged.
+The member import also takes gyms moving from another software (Excel or CSV, memberships
+with their dates). What was deferred is listed in PLAN.md and
 FEATURES.md.
 Each finished piece of work also gets its final report in [docs/merge-notes.md](docs/merge-notes.md).
 
@@ -104,6 +105,8 @@ apps/web/src/
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
   lib/api-client.ts              browser fetch wrapper (`api()`, `ApiError` with field issues)
+  lib/xlsx.ts                    readXlsx(): first sheet of an .xlsx as rows (browser unzip, no library)
+  lib/member-import.ts           import page logic: prepare() checks rows, parts() splits requests, plan choices
   lib/use-me.ts                  `useMe()` current user, `useCan(permission)` for UI gating
   lib/form-errors.ts             `applyServerErrors()`: API field issues → react-hook-form errors
   components/app-shell.tsx       sidebar nav ("soon" items = future modules)
@@ -131,7 +134,7 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   dates.ts                       date-only helpers: todayIn(tz), addDays, daysBetween, to/fromDateOnly
   money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
   billing.ts                     taxLines (CGST/SGST, IGST, none), membershipChargeLines, financialYear, invoiceNumber
-  csv.ts                         parseCsv, toCsv (formula-safe), membersFromCsv (import column mapping)
+  csv.ts                         parseCsv, toCsv (formula-safe); member import: guessColumns, importRowsFromSheet, sheetDate
   schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report,staff,training,classes,me}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
@@ -204,7 +207,8 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   (`db.today()`, Asia/Kolkata by default), never the server's. Use the helpers in `dates.ts`.
 - Invoices: issued only with a membership sale, in its transaction. Numbers `INV/26-27/0001`
   (GST caps them at 16 chars, so prefixes are max 4), gap-free per financial year (Apr–Mar).
-  Seller/buyer details are copied at issue; never delete or edit an invoice, cancel it (unpaid
+  Memberships brought over by the member import have no invoice (price 0: the old
+  software billed them). Seller/buyer details are copied at issue; never delete or edit an invoice, cancel it (unpaid
   only, `billing.refund`). Cancelling a membership cancels its unpaid invoice too, so it
   needs `billing.refund` then. Membership responses hide `invoice` without `billing.read`. No GSTIN = bill of supply without tax. Always compute GST with
   `taxLines()` from shared so the web preview and the invoice agree.
