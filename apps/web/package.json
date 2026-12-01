@@ -9,7 +9,7 @@
     "start": "next start --port 3000",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --conditions=react-server --import tsx --test src/lib/server/session.test.ts"
+    "test": "node --conditions=react-server --import tsx --test src/lib/server/session.test.ts src/lib/xlsx.test.ts"
   },
   "dependencies": {
     "@fitflow/shared": "workspace:*",

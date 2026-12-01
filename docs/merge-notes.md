@@ -6,6 +6,68 @@ to check, what was left out and what to watch when merging.
 
 ---
 
+## Member import from other gym software (branch `import-from-other-software`)
+
+Written 2026-12-01. One commit plus the follow-up that records its hash. Built on `main`
+(Phases 1 and 2 already merged), so it merges on its own.
+
+**Why import, not scraping.** Logging in to a gym's old software with their password and
+reading its pages would break every time that product changes its screens, would mean
+holding the gym's password for another company's system, and usually goes against that
+product's terms. Every gym software can export its member list (an Excel or CSV download).
+FitFlow now takes that file as it is, so moving 1,000 members is: export there, upload here,
+check the column guesses, import.
+
+**What came in**
+
+- Upload the export as it is: Excel `.xlsx` (read in the browser with its built-in unzip, no
+  library) or CSV. A title line above the headings is skipped; the first sheet is used.
+- FitFlow guesses each column from its heading (Member Name, Mobile No., D.O.B, Package
+  Name, Expiry Date…); the gym checks the guesses and can change any of them.
+- Current memberships come over: each plan name in the file is matched to a FitFlow plan
+  (same name picked by default). Dates are kept, and one date is enough (the plan's length
+  gives the other). No invoice, since the old software billed it; ended ones are stored as
+  expired. Members with a running membership can check in from day one, and renewal
+  reminders work as usual.
+- Any number of rows: the browser checks every row first, then sends the good ones in parts
+  (at most 500 rows and about 800 KB each) with progress. Rows with problems are listed and
+  download as a CSV with a Problem column, to fix in Excel and import the same way.
+- **Behaviour change:** members already in FitFlow (same mobile) are now skipped instead of
+  failing the whole file, so a stopped import can be run again. Bringing memberships over
+  needs `memberships.write`.
+- The member page shows a membership's notes ("Brought over from the previous software").
+
+**Review (my own, ponytail style):** 2 issues, both fixed:
+
+1. A part of 500 rows with long text (Hindi addresses, medical notes) could go over the
+   1 MB request limit and fail. Parts are now cut at about 800 KB as well.
+2. Any file type was accepted and read as CSV, giving nonsense columns for `.xls` or `.ods`.
+   Only `.xlsx` and CSV are read now, with a message for old `.xls` files.
+
+**Checks:** typecheck, lint and unit tests 19/19 tasks (shared 23, web 6, including the new
+`.xlsx` reader test); API e2e 87/87 (new: skipping existing members, memberships brought
+over and checked in, other gym's or PT plans refused, dates in the wrong order refused). A
+real `.xlsx` made with Excel 16 (title line, dates as Excel dates, Hindi name, `&` and
+quotes, a blank row, a second sheet) went through the reader, the column guesses and the
+schema correctly, with Excel's row numbers kept.
+
+**Left out (in FEATURES.md):** old dues (needs an opening-balance record outside the GST
+invoice series; tell me how you want dues shown and I'll add it), payment and attendance
+history, old member codes or cards (check-in by mobile works), each member's trainer from
+the file, old binary `.xls` files (save as `.xlsx` or CSV first).
+
+**When you merge / pull**
+
+- No database change, nothing to migrate.
+- `POST /v1/members/import` now returns `skipped` and accepts a `membership` per row.
+
+**Not checked:** the page in a real browser (no click-through), and real exports from YDL or
+other products: I have none of their files, so the column guesses are based on common
+headings. The column step lets the gym correct any wrong guess; send me a sample export
+(with fake data) and I'll tune the guesses.
+
+---
+
 ## Phase 2: mobile and training (branch `phase-2-mobile-training`)
 
 Written 2026-12-01. Commits `b98ef94` (slice 1), `98e01d3` (slice 2), `40cd05e` (slice 3),

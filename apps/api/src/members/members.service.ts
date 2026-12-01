@@ -1,15 +1,23 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@fitflow/db';
 import {
+  PERMISSIONS,
   fromDateOnly,
   type MemberCreate,
   type MemberImport,
+  type MemberImportResult,
   type MemberDto,
   type MemberListQuery,
   type MemberUpdate,
   type Paginated,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
+import { callerCan } from '../common/request-context';
 import { TenantDbService } from '../prisma/tenant-db.service';
 import { assertActiveTrainer } from '../staff/trainers';
 import { WITH_PLAN_NAME, pickCurrentMembership } from '../memberships/membership.mapper';
@@ -127,12 +135,13 @@ export class MembersService {
   }
 
   /**
-   * Bulk import from a spreadsheet: all or nothing. Rows whose mobile already belongs to a
-   * member are refused, so importing the same file twice cannot create duplicates.
+   * Bulk import from a spreadsheet, often exported from the gym's previous software. All or
+   * nothing per request. Rows whose mobile already belongs to a member are skipped, so a file
+   * can be sent again after a failure without creating duplicates. A row may bring its current
+   * membership: it keeps its dates and gets no invoice (the old software billed it).
    */
-  async import(input: MemberImport): Promise<{ created: number; codes: string[] }> {
+  async import(input: MemberImport): Promise<MemberImportResult> {
     const gymId = this.db.gymId;
-    // One person per mobile: no repeats inside the file, and nobody who is already a member.
     const issues: { path: string; message: string }[] = [];
     const rowOfPhone = new Map<string, number>();
     input.rows.forEach((r, i) => {
@@ -140,26 +149,48 @@ export class MembersService {
       if (first === undefined) rowOfPhone.set(r.phone, i);
       else issues.push({ path: `rows.${i}.phone`, message: `Same mobile as row ${first + 2}` });
     });
-    const existing = await this.db.client.member.findMany({
-      where: { deletedAt: null, phone: { in: [...rowOfPhone.keys()] } },
-      select: { phone: true, memberCode: true },
-    });
-    for (const e of existing) {
-      issues.push({
-        path: `rows.${rowOfPhone.get(e.phone)}.phone`,
-        message: `Already a member (${e.memberCode})`,
-      });
+    // Foreign-key checks bypass RLS: a plan must be one of this gym's gym-access plans.
+    const planIds = [...new Set(input.rows.flatMap((r) => r.membership?.planId ?? []))];
+    if (planIds.length && !callerCan(PERMISSIONS.MEMBERSHIPS_WRITE)) {
+      throw new ForbiddenException('Bringing memberships over needs permission to sell them');
     }
+    const plans = await this.db.client.plan.findMany({
+      where: { id: { in: planIds }, kind: 'MEMBERSHIP' },
+      select: { id: true },
+    });
+    const knownPlans = new Set(plans.map((p) => p.id));
+    input.rows.forEach((r, i) => {
+      if (r.membership && !knownPlans.has(r.membership.planId)) {
+        issues.push({ path: `rows.${i}.membership.planId`, message: 'Plan not found' });
+      }
+    });
     if (issues.length) {
       throw new BadRequestException({
-        message: 'Some rows repeat a mobile number. Nothing was imported.',
+        message: 'Some rows have problems. Nothing was imported.',
         issues,
       });
     }
-    const codes = await this.db.transaction(async (tx) => {
-      const codes = await this.allocateCodes(tx, input.rows.length);
-      await tx.member.createMany({
-        data: input.rows.map((r, i) => ({
+
+    const today = await this.db.today();
+    return this.db.transaction(async (tx) => {
+      // Member codes are allocated under this lock too, so two imports of the same file at
+      // once cannot both pass the "already a member" check.
+      await tx.$queryRaw`SELECT 1 FROM "Gym" WHERE "id" = ${gymId} FOR NO KEY UPDATE`;
+      const existing = await tx.member.findMany({
+        where: { gymId, deletedAt: null, phone: { in: [...rowOfPhone.keys()] } },
+        select: { phone: true, memberCode: true },
+      });
+      const codeOfPhone = new Map(existing.map((e) => [e.phone, e.memberCode]));
+      const skipped = input.rows.flatMap((r, row) => {
+        const memberCode = codeOfPhone.get(r.phone);
+        return memberCode ? [{ row, memberCode }] : [];
+      });
+      const fresh = input.rows.filter((r) => !codeOfPhone.has(r.phone));
+      if (!fresh.length) return { created: 0, codes: [], skipped };
+
+      const codes = await this.allocateCodes(tx, fresh.length);
+      const created = await tx.member.createManyAndReturn({
+        data: fresh.map((r, i) => ({
           ...this.toData(r),
           firstName: r.firstName,
           phone: r.phone,
@@ -167,14 +198,36 @@ export class MembersService {
           gymId,
           memberCode: codes[i]!,
         })),
+        select: { id: true, memberCode: true },
       });
+      const idOfCode = new Map(created.map((m) => [m.memberCode, m.id]));
+      const memberships = fresh.flatMap((r, i) =>
+        r.membership
+          ? [
+              {
+                gymId,
+                memberId: idOfCode.get(codes[i]!)!,
+                planId: r.membership.planId,
+                startDate: fromDateOnly(r.membership.startDate),
+                endDate: fromDateOnly(r.membership.endDate),
+                status: r.membership.endDate < today ? ('EXPIRED' as const) : ('ACTIVE' as const),
+                pricePaise: 0,
+                notes: 'Brought over from the previous software',
+              },
+            ]
+          : [],
+      );
+      await tx.membership.createMany({ data: memberships });
       await this.audit.record(
-        { action: 'import', entity: 'Member', after: { count: codes.length, codes } },
+        {
+          action: 'import',
+          entity: 'Member',
+          after: { count: codes.length, codes, memberships: memberships.length, skipped },
+        },
         tx,
       );
-      return codes;
+      return { created: codes.length, codes, skipped };
     });
-    return { created: codes.length, codes };
   }
 
   /** Next member codes (M0001…). The gym row update locks it, so codes never repeat. */

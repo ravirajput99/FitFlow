@@ -229,7 +229,7 @@ describe('Front desk operations', () => {
       expect((await as(owner).get('/v1/members?pageSize=1').expect(200)).body.total).toBe(before);
     });
 
-    it('refuses rows that are already members, so a file cannot be imported twice', async () => {
+    it('skips rows that are already members, so a file can be sent again', async () => {
       const existing = await newMember();
       const res = await as(frontDesk)
         .post('/v1/members/import', {
@@ -238,13 +238,12 @@ describe('Front desk operations', () => {
             { firstName: 'Dup', phone: existing.phone },
           ],
         })
-        .expect(400);
-      expect(res.body.issues).toEqual([
-        { path: 'rows.1.phone', message: `Already a member (${existing.code})` },
-      ]);
+        .expect(201);
+      expect(res.body.created).toBe(1);
+      expect(res.body.skipped).toEqual([{ row: 1, memberCode: existing.code }]);
       await as(trainer).post('/v1/members/import', { rows: [] }).expect(403);
 
-      // The same mobile twice in one file is refused too.
+      // The same mobile twice in one request is refused.
       const phone = randomMobile();
       const twice = await as(frontDesk)
         .post('/v1/members/import', {
@@ -257,6 +256,78 @@ describe('Front desk operations', () => {
       expect(twice.body.issues).toEqual([
         { path: 'rows.1.phone', message: 'Same mobile as row 2' },
       ]);
+    });
+
+    it('brings over current memberships without invoices, so members can check in at once', async () => {
+      const row = (firstName: string, startDate: string, endDate: string, planId = plan.id) => ({
+        firstName,
+        phone: randomMobile(),
+        membership: { planId, startDate, endDate },
+      });
+      const res = await as(frontDesk)
+        .post('/v1/members/import', {
+          rows: [
+            row('Moved', addDays(today, -40), addDays(today, 50)),
+            row('Lapsed', addDays(today, -400), addDays(today, -35)),
+            { firstName: 'Plain', phone: randomMobile() },
+          ],
+        })
+        .expect(201);
+      const [moved, lapsed, plain] = res.body.codes as string[];
+      await as(frontDesk).post('/v1/attendance', { code: moved }).expect(201);
+      await as(frontDesk).post('/v1/attendance', { code: lapsed }).expect(409);
+      await as(frontDesk).post('/v1/attendance', { code: plain }).expect(409);
+
+      const memberId = (await as(owner).get(`/v1/members?search=${moved}`).expect(200)).body
+        .items[0].id;
+      const [membership] = (await as(owner).get(`/v1/memberships?memberId=${memberId}`).expect(200))
+        .body.items;
+      expect(membership).toMatchObject({
+        startDate: addDays(today, -40),
+        endDate: addDays(today, 50),
+        displayStatus: 'ACTIVE',
+        pricePaise: 0,
+        invoice: null,
+      });
+      const lapsedId = (await as(owner).get(`/v1/members?search=${lapsed}`).expect(200)).body
+        .items[0].id;
+      const [old] = (await as(owner).get(`/v1/memberships?memberId=${lapsedId}`).expect(200)).body
+        .items;
+      expect(old.status).toBe('EXPIRED');
+
+      // Only this gym's gym-access plans, and dates in order.
+      const pt = (
+        await as(owner)
+          .post('/v1/plans', {
+            name: 'PT import',
+            kind: 'PT',
+            sessions: 4,
+            durationDays: 30,
+            pricePaise: 1,
+          })
+          .expect(201)
+      ).body;
+      const otherPlan = (
+        await as(otherOwner)
+          .post('/v1/plans', { name: 'Theirs', durationDays: 30, pricePaise: 1 })
+          .expect(201)
+      ).body;
+      const bad = await as(frontDesk)
+        .post('/v1/members/import', {
+          rows: [
+            row('PT', today, addDays(today, 29), pt.id),
+            row('Other', today, addDays(today, 29), otherPlan.id),
+          ],
+        })
+        .expect(400);
+      expect(bad.body.issues).toEqual([
+        { path: 'rows.0.membership.planId', message: 'Plan not found' },
+        { path: 'rows.1.membership.planId', message: 'Plan not found' },
+      ]);
+      const backwards = await as(frontDesk)
+        .post('/v1/members/import', { rows: [row('Back', today, addDays(today, -1))] })
+        .expect(400);
+      expect(backwards.body.issues[0].path).toBe('rows.0.membership.endDate');
     });
 
     it('takes a full 500-row file with long rows (well over the default 100 KB body limit)', async () => {

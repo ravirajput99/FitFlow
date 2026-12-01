@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PERMISSIONS,
-  memberImportSchema,
-  membersFromCsv,
+  guessColumns,
+  importRowsFromSheet,
+  memberImportRowSchema,
+  sheetDate,
   parseCsv,
   toCsv,
   financialYear,
@@ -212,23 +214,75 @@ test('CSV: quotes, escaped quotes, CRLF, BOM and blank lines', () => {
   );
 });
 
-test('member sheets map to import rows that the import schema accepts', () => {
-  const { rows, unknownColumns } = membersFromCsv(
-    parseCsv(
-      'Name,Mobile No.,Gender,DOB,Tags,Locker\nAarav Kumar Sharma,98110 00001,M,5/3/1990,morning; weight-loss,12\n',
-    ),
+test('member sheets from other gym software map to import rows the schema accepts', () => {
+  const [header = [], ...data] = parseCsv(
+    'S.No,Member Name,Mobile No.,Alternate Mobile,Gender,D.O.B,Package Name,Start Date,Expiry Date,Amount Paid,Trainer Name,Tags\n' +
+      '1,Aarav Kumar Sharma,98110 00001 / 98110 00002,9999999999,M,5/3/1990,Gold 3 Months,01-Oct-2026,31/12/2026,4500,Ravi,morning; weight-loss\n',
   );
-  assert.deepEqual(unknownColumns, ['Locker']);
-  assert.deepEqual(rows[0], {
+  const columns = guessColumns(header);
+  assert.deepEqual(columns, [
+    null,
+    'fullName',
+    'phone',
+    null,
+    'gender',
+    'dateOfBirth',
+    'planName',
+    'startDate',
+    'endDate',
+    null,
+    null,
+    'tags',
+  ]);
+  const [row] = importRowsFromSheet(data, columns);
+  assert.deepEqual(row, {
     firstName: 'Aarav',
     lastName: 'Kumar Sharma',
     phone: '98110 00001',
     gender: 'MALE',
     dateOfBirth: '1990-03-05',
+    planName: 'Gold 3 Months',
+    startDate: '2026-10-01',
+    endDate: '2026-12-31',
     tags: ['morning', 'weight-loss'],
   });
-  const parsed = memberImportSchema.parse({ rows });
-  assert.equal(parsed.rows[0]!.phone, '+919811000001');
+  const { planName: _plan, startDate, endDate, ...member } = row!;
+  const parsed = memberImportRowSchema.parse({
+    ...member,
+    membership: { planId: 'p1', startDate, endDate },
+  });
+  assert.equal(parsed.phone, '+919811000001');
+  assert.equal(
+    memberImportRowSchema.safeParse({
+      ...member,
+      membership: { planId: 'p1', startDate: endDate, endDate: startDate },
+    }).error?.issues[0]?.message,
+    'Ends before it starts',
+  );
+  // Each field goes to the first column that fits; a second mobile column is left out.
+  assert.deepEqual(guessColumns(['Mobile', 'WhatsApp No', 'Email ID', 'Membership Status']), [
+    'phone',
+    null,
+    'email',
+    null,
+  ]);
+});
+
+test('sheet dates in the formats gym software and Excel export', () => {
+  for (const [input, expected] of [
+    ['25/12/2024', '2024-12-25'],
+    ['5-3-90', '1990-03-05'],
+    ['25.12.2024 10:30 AM', '2024-12-25'],
+    ['25-Dec-2024', '2024-12-25'],
+    ['25 December 24', '2024-12-25'],
+    ['Dec 25, 2024', '2024-12-25'],
+    ['2024-12-25T00:00:00Z', '2024-12-25'],
+    ['45651', '2024-12-25'], // an Excel date cell
+    ['next week', 'next week'],
+    ['', ''],
+  ]) {
+    assert.equal(sheetDate(input!), expected, input);
+  }
 });
 
 test('gym time and weekday helpers', () => {

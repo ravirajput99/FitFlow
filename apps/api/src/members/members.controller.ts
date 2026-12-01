@@ -20,6 +20,7 @@ import {
   type MemberCreate,
   type MemberDto,
   type MemberImport,
+  type MemberImportResult,
   type MemberListQuery,
   type MemberUpdate,
   type Paginated,
@@ -46,9 +47,7 @@ export class MembersController {
   @Post('import')
   @RequirePermissions(PERMISSIONS.MEMBERS_WRITE)
   @ApiZodBody(memberImportSchema)
-  import(
-    @Body(new ZodPipe(memberImportSchema)) body: MemberImport,
-  ): Promise<{ created: number; codes: string[] }> {
+  import(@Body(new ZodPipe(memberImportSchema)) body: MemberImport): Promise<MemberImportResult> {
     return this.members.import(body);
   }
 

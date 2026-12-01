@@ -130,6 +130,7 @@ export function MembershipsCard({
                     {m.discountPaise > 0 && ` (after ${formatINR(m.discountPaise)} off)`}
                     {m.joiningFeePaise > 0 && ` + ${formatINR(m.joiningFeePaise)} joining`}
                     {m.cancelReason && ` · cancelled: ${m.cancelReason}`}
+                    {m.notes && ` · ${m.notes}`}
                   </div>
                   {m.planKind === 'PT' && m.sessionsUsed > 0 && (
                     <PtSessions membershipId={m.id} onChange={refresh} />

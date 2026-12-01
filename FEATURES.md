@@ -48,7 +48,7 @@ Commit `2a05370` on `main`.
 
 ### Phase 1, slice 1: Settings, plans, memberships
 
-Commit `03f18c1` on `phase-1-front-desk` (pushed, not yet merged into `main`).
+Commit `03f18c1` on `phase-1-front-desk` (merged into `main`, PR #1).
 
 - **Gym settings:**
   - Profile, legal name, GSTIN checked against the state code (also on partial updates),
@@ -76,7 +76,7 @@ Commit `03f18c1` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Phase 1, slice 2: GST billing (first version)
 
-Commit `f3c24ba` on `phase-1-front-desk` (pushed, not yet merged into `main`).
+Commit `f3c24ba` on `phase-1-front-desk` (merged into `main`, PR #1).
 
 - **Invoices with every sale:** each membership sale issues a GST invoice in the same
   transaction, with CGST + SGST per line.
@@ -112,7 +112,7 @@ Commit `f3c24ba` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Audit fixes (whole-repo audit after slice 2)
 
-Commit `3780669` on `phase-1-front-desk` (pushed, not yet merged into `main`).
+Commit `3780669` on `phase-1-front-desk` (merged into `main`, PR #1).
 
 - **Sessions survive API hiccups:** the web server only logs a user out when the API rejects
   their refresh token. A deploy, network error or 429 now answers 502 and keeps the session.
@@ -127,7 +127,7 @@ Commit `3780669` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 
 ### Phase 1, slice 3: Attendance, enquiries, reminders, dashboard, import
 
-Commit `9700c93` on `phase-1-front-desk` (pushed, not yet merged into `main`).
+Commit `9700c93` on `phase-1-front-desk` (merged into `main`, PR #1).
 
 - **Attendance:**
   - Check-in by member code (any case) or mobile number. USB barcode/QR scanners work, since
@@ -163,7 +163,7 @@ Commit `9700c93` on `phase-1-front-desk` (pushed, not yet merged into `main`).
 ### Phase 2, slice 1: Staff, training plans, progress, member-app API
 
 Commit `b98ef94` on `phase-2-mobile-training`, branched off
-`phase-1-front-desk` (pushed, not yet merged).
+`phase-1-front-desk` (merged into `main`, PR #2).
 
 - **Staff logins:** owners and managers add managers (owner only), receptionists and trainers;
   switch a login off or on; reset a password. Both end the person's sessions. Trainers sign
@@ -241,6 +241,32 @@ Commit `59ac74f` on `phase-2-mobile-training`.
 - PT invoices said "membership"; they now read "<plan>: N personal-training sessions".
 - Tests for parallel class bookings (never overfill) and parallel PT session logs (never
   exceed the package).
+
+### Member import from other gym software
+
+Commit (hash recorded in a follow-up) on `import-from-other-software`, branched off `main`.
+
+- The member list is uploaded as the old software exports it: Excel `.xlsx` (read in the
+  browser with its built-in unzip, no library) or CSV. A title line above the headings is
+  skipped.
+- FitFlow guesses each column from its heading (Member Name, Mobile No., D.O.B, Package
+  Name, Expiry Date…); the gym checks the guesses and changes any of them.
+- Current memberships come over: each plan name in the file is matched to a FitFlow plan
+  (same name picked by default). The dates are kept, and one date is enough (the plan's
+  length gives the other). No invoice, since the old software billed it; ended ones are
+  stored as expired. Members with a running one can check in at once.
+- Any number of rows: the browser checks every row with the shared schema, then sends the
+  good ones 500 at a time with progress. Rows with problems download as a CSV with a
+  Problem column, to fix in Excel and import the same way.
+- Members already in FitFlow (same mobile) are now skipped instead of failing the file, so a
+  stopped import can simply be run again. Bringing memberships over needs `memberships.write`.
+- Dates in the formats exports use (25/12/2024, 25-12-24, 25.12.2024, 25-Dec-2024,
+  Dec 25, 2024, 2024-12-25, Excel date numbers); "98765 43210 / 91234 56780" keeps the
+  first number.
+- ⏸ Old dues from the previous software: they need an opening-balance record outside the
+  GST invoice series.
+- ⏸ Payment and attendance history, old member codes and cards (check-in by mobile works),
+  each member's trainer from the file, old binary `.xls` files (save as `.xlsx` or CSV).
 
 ## 🔨 In progress
 
