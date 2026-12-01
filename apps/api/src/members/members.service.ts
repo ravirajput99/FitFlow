@@ -1,14 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@fitflow/db';
-import type {
-  MemberCreate,
-  MemberDto,
-  MemberListQuery,
-  MemberUpdate,
-  Paginated,
+import {
+  fromDateOnly,
+  type MemberCreate,
+  type MemberImport,
+  type MemberDto,
+  type MemberListQuery,
+  type MemberUpdate,
+  type Paginated,
 } from '@fitflow/shared';
 import { AuditService } from '../audit/audit.service';
 import { TenantDbService } from '../prisma/tenant-db.service';
+import { WITH_PLAN_NAME, pickCurrentMembership } from '../memberships/membership.mapper';
 import { toMemberDto } from './member.mapper';
 
 /**
@@ -38,51 +41,147 @@ export class MembersService {
       ];
     }
 
+    const todayIso = await this.db.today();
+    const today = fromDateOnly(todayIso);
     const [items, total] = await Promise.all([
       this.db.client.member.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
+        // Memberships never overlap, so the latest one that has started is either running
+        // (or frozen) today, or the most recent past one.
+        include: {
+          memberships: {
+            where: { status: { not: 'CANCELLED' }, startDate: { lte: today } },
+            orderBy: { startDate: 'desc' },
+            take: 1,
+            include: WITH_PLAN_NAME,
+          },
+        },
       }),
       this.db.client.member.count({ where }),
     ]);
-    return { items: items.map(toMemberDto), page: query.page, pageSize: query.pageSize, total };
+    // Renewals sold in advance, for members with nothing running today (one query per page).
+    const upcoming = await this.db.client.membership.findMany({
+      where: {
+        memberId: { in: items.map((m) => m.id) },
+        status: { not: 'CANCELLED' },
+        startDate: { gt: today },
+      },
+      orderBy: { startDate: 'asc' },
+      include: WITH_PLAN_NAME,
+    });
+    return {
+      items: items.map((m) => ({
+        ...toMemberDto(m),
+        currentMembership: pickCurrentMembership(
+          [...m.memberships, ...upcoming.filter((u) => u.memberId === m.id)],
+          todayIso,
+        ),
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
   }
 
+  /** Also returns removed members (read-only, with deletedAt), so their invoices still link. */
   async get(id: string): Promise<MemberDto> {
-    return toMemberDto(await this.findActive(id));
+    const member = await this.db.client.member.findFirst({ where: { id } });
+    if (!member) throw new NotFoundException('Member not found');
+    return toMemberDto(member);
   }
 
   async create(input: MemberCreate): Promise<MemberDto> {
-    const gymId = this.db.gymId;
     if (input.branchId) await this.assertBranch(input.branchId);
+    return toMemberDto(await this.db.transaction((tx) => this.createInTx(tx, input)));
+  }
 
-    const member = await this.db.transaction(async (tx) => {
-      // Row lock on the gym serialises member-code allocation.
-      const gym = await tx.gym.update({
-        where: { id: gymId },
-        data: { nextMemberNumber: { increment: 1 } },
-        select: { nextMemberNumber: true, memberCodePrefix: true },
+  /** Creates a member inside the caller's transaction (also used when converting a lead). */
+  async createInTx(tx: Prisma.TransactionClient, input: MemberCreate) {
+    const gymId = this.db.gymId;
+    const [memberCode] = await this.allocateCodes(tx, 1);
+    const created = await tx.member.create({
+      data: {
+        ...this.toData(input),
+        firstName: input.firstName,
+        phone: input.phone,
+        tags: input.tags,
+        gymId,
+        memberCode: memberCode!,
+      },
+    });
+    await this.audit.record(
+      { action: 'create', entity: 'Member', entityId: created.id, after: created },
+      tx,
+    );
+    return created;
+  }
+
+  /**
+   * Bulk import from a spreadsheet: all or nothing. Rows whose mobile already belongs to a
+   * member are refused, so importing the same file twice cannot create duplicates.
+   */
+  async import(input: MemberImport): Promise<{ created: number; codes: string[] }> {
+    const gymId = this.db.gymId;
+    // One person per mobile: no repeats inside the file, and nobody who is already a member.
+    const issues: { path: string; message: string }[] = [];
+    const rowOfPhone = new Map<string, number>();
+    input.rows.forEach((r, i) => {
+      const first = rowOfPhone.get(r.phone);
+      if (first === undefined) rowOfPhone.set(r.phone, i);
+      else issues.push({ path: `rows.${i}.phone`, message: `Same mobile as row ${first + 2}` });
+    });
+    const existing = await this.db.client.member.findMany({
+      where: { deletedAt: null, phone: { in: [...rowOfPhone.keys()] } },
+      select: { phone: true, memberCode: true },
+    });
+    for (const e of existing) {
+      issues.push({
+        path: `rows.${rowOfPhone.get(e.phone)}.phone`,
+        message: `Already a member (${e.memberCode})`,
       });
-      const memberCode = `${gym.memberCodePrefix}${String(gym.nextMemberNumber - 1).padStart(4, '0')}`;
-      const created = await tx.member.create({
-        data: {
-          ...this.toData(input),
-          firstName: input.firstName,
-          phone: input.phone,
-          tags: input.tags,
+    }
+    if (issues.length) {
+      throw new BadRequestException({
+        message: 'Some rows repeat a mobile number. Nothing was imported.',
+        issues,
+      });
+    }
+    const codes = await this.db.transaction(async (tx) => {
+      const codes = await this.allocateCodes(tx, input.rows.length);
+      await tx.member.createMany({
+        data: input.rows.map((r, i) => ({
+          ...this.toData(r),
+          firstName: r.firstName,
+          phone: r.phone,
+          tags: r.tags,
           gymId,
-          memberCode,
-        },
+          memberCode: codes[i]!,
+        })),
       });
       await this.audit.record(
-        { action: 'create', entity: 'Member', entityId: created.id, after: created },
+        { action: 'import', entity: 'Member', after: { count: codes.length, codes } },
         tx,
       );
-      return created;
+      return codes;
     });
-    return toMemberDto(member);
+    return { created: codes.length, codes };
+  }
+
+  /** Next member codes (M0001…). The gym row update locks it, so codes never repeat. */
+  private async allocateCodes(tx: Prisma.TransactionClient, count: number): Promise<string[]> {
+    const gym = await tx.gym.update({
+      where: { id: this.db.gymId },
+      data: { nextMemberNumber: { increment: count } },
+      select: { nextMemberNumber: true, memberCodePrefix: true },
+    });
+    const first = gym.nextMemberNumber - count;
+    return Array.from(
+      { length: count },
+      (_, i) => `${gym.memberCodePrefix}${String(first + i).padStart(4, '0')}`,
+    );
   }
 
   async update(id: string, input: MemberUpdate): Promise<MemberDto> {

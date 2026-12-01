@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { forTenant, tenantTransaction } from '@fitflow/db';
+import { TENANT_MODELS, forTenant, tenantTransaction } from '@fitflow/db';
 import type { PrismaService } from '../src/prisma/prisma.service';
 import { createGym, createTestApp, deleteGyms, login, randomMobile, type TestGym } from './helpers';
 
@@ -126,6 +126,29 @@ describe('Tenant isolation', () => {
       await expect(dbB.member.findMany({ where: { gymId: gymA.id } })).rejects.toThrow(
         /another gym/,
       );
+    });
+
+    it('every table with a gymId is a tenant model with row-level security forced', async () => {
+      // Tables reached only through the RLS-bypassing system client (login codes).
+      const SYSTEM_ONLY = ['OtpCode'];
+      const tables = await prisma.$queryRaw<{ name: string; rls: boolean; forced: boolean }[]>`
+        SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r'
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns col
+            WHERE col.table_schema = 'public' AND col.table_name = c.relname
+              AND col.column_name = 'gymId'
+          )`;
+
+      // A new gym table must be added to TENANT_MODELS (app-level scoping)...
+      expect(tables.map((t) => t.name).sort()).toEqual([...TENANT_MODELS, ...SYSTEM_ONLY].sort());
+      // ...and get an RLS migration (database-level backstop).
+      const unprotected = tables.filter(
+        (t) => TENANT_MODELS.has(t.name as never) && !(t.rls && t.forced),
+      );
+      expect(unprotected.map((t) => t.name)).toEqual([]);
     });
   });
 });

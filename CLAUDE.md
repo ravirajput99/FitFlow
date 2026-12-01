@@ -1,8 +1,9 @@
 # CLAUDE.md
 
 Guidance for Claude Code (and humans) working in this repo. Read this first, then
-[PLAN.md](PLAN.md) for the product scope and what to build next, and
-[docs/SECURITY.md](docs/SECURITY.md) before touching auth, tenancy or the web proxy.
+[PLAN.md](PLAN.md) for the product scope and what to build next,
+[FEATURES.md](FEATURES.md) for what has shipped in which phase and commit (and what was
+deferred), and [docs/SECURITY.md](docs/SECURITY.md) before touching auth, tenancy or the web proxy.
 
 ## What this is
 
@@ -11,7 +12,9 @@ members, plans and renewals, GST billing, attendance, enquiries, trainers and st
 gym's data is isolated from every other gym's. India-first: INR in paise, GST, Razorpay/UPI,
 WhatsApp + SMS (MSG91), +91 mobile numbers.
 
-**Status:** Phase 0 (foundation) is done. Phase 1 (front desk) is next. See PLAN.md.
+**Status:** Phases 0 and 1 are done (first versions): settings, plans, memberships, GST billing,
+attendance, enquiries, reminders, dashboard and member import. Phase 2 (mobile + training) is
+next. What was deferred is listed in PLAN.md and FEATURES.md.
 
 ## Stack (pinned versions, do not bump majors casually)
 
@@ -27,7 +30,7 @@ pnpm install
 cp .env.example .env            # set JWT_ACCESS_SECRET to a long random string
 
 # PostgreSQL, pick one:
-docker compose -f infra/docker-compose.yml up -d   # Docker: Postgres + Redis + MinIO
+docker compose -f infra/docker-compose.yml up -d   # Docker: Postgres
 pnpm db:embedded                                    # no Docker: Postgres from npm, keep running
 
 pnpm db:deploy                  # apply migrations
@@ -64,30 +67,43 @@ apps/api/src/                    NestJS API (all routes under /v1, except /healt
   app.module.ts                  module wiring, global throttler config, Prisma error filter
   config/env.ts                  Zod-validated env; production safety checks live here
   common/request-context.ts      AsyncLocalStorage per request: userId, gymId, permissions, ip
-  common/zod.ts                  ZodPipe (validate with shared schemas) + Swagger helpers
+  common/zod.ts                  ZodPipe (validate with shared schemas), Swagger helpers, fieldError() for DB-backed field errors
   common/throttler.guard.ts      global rate limit: per user when logged in, else per IP
   common/prisma-exception.filter.ts  P2002→409, P2025→404, P2003→400, tenant violation→403
   prisma/prisma.service.ts       raw PrismaClient + `.system` (RLS-bypass) client
-  prisma/tenant-db.service.ts    `db.client` (gym-scoped) and `db.transaction()` for the current request
+  prisma/tenant-db.service.ts    `db.client` (gym-scoped), `db.transaction()`, `db.today()` (date in the gym time zone)
   auth/                          login, OTP, refresh, logout, me; JWT + permission guards; decorators
   audit/audit.service.ts         `audit.record({...}, tx?)`: who changed what
   members/                       REFERENCE MODULE: copy this for every new gym-scoped feature
+  gym/                           GET/PATCH /gym (profile, GST, invoice prefix), /branches
+  plans/                         plan CRUD (deactivate, never delete)
+  memberships/                   sell/renew (issues the invoice), freeze/unfreeze, cancel; member row lock
+  invoices/                      GST invoices (gap-free numbers via Gym row lock), payments, cancel
+  attendance/                    check-in by member code / mobile; refuses without a running membership
+  leads/                         enquiries, follow-ups, convert to member (MembersService.createInTx)
+  reports/                       owner summary + payments CSV export (`reports.read`)
+  jobs/daily-jobs.service.ts     hourly: expire memberships, queue (per gym) + send reminders
+  notifications/                 `MessageSender` (login codes + reminders); `LogMessageSender` in dev
   health/                        GET /health (DB ping)
-apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security
+apps/api/test/                   e2e: auth, tenancy (incl. raw-SQL RLS checks), members-rbac, security, front-desk, billing, front-desk-ops
 apps/web/src/
   middleware.ts                  redirects to /login when there is no session cookie
   app/login/page.tsx             staff login
-  app/(app)/                     signed-in area: layout (AppShell), dashboard, members list/new/[id]
+  app/(app)/                     signed-in area: dashboard (owner summary + CSV export), members (+ import), plans, settings, billing,
+                                 attendance, enquiries
   app/api/auth/{login,logout}    BFF: sets/clears httpOnly cookies ff_at / ff_rt
   app/api/v1/[...path]/route.ts  BFF proxy to the API: attaches token, refreshes, CSRF + size checks
   lib/server/session.ts          cookie helpers, refresh de-duplication, body limit, client-IP forwarding
   lib/api-client.ts              browser fetch wrapper (`api()`, `ApiError` with field issues)
   lib/use-me.ts                  `useMe()` current user, `useCan(permission)` for UI gating
+  lib/form-errors.ts             `applyServerErrors()`: API field issues → react-hook-form errors
   components/app-shell.tsx       sidebar nav ("soon" items = future modules)
   components/member-form.tsx     RHF + Zod form pattern (server field errors mapped back)
+  components/plan-form.tsx       money form pattern: rupees in the form, paise to the API (`rupeesSchema`)
+  components/memberships-card.tsx  member page: history, sell/renew with GST preview, freeze/cancel
 packages/db/
   prisma/schema.prisma           data model (money in paise, GST in basis points)
-  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout
+  prisma/migrations/             *_init, *_rls (row-level security, hand-written), *_login_lockout, *_memberships_freeze_cancel, *_membership_resumed_on, *_billing, *_billing_rls, *_invoice_buyer_address, *_attendance_leads_reminders(+_rls)
   prisma/seed.ts                 idempotent demo data
   src/tenancy.ts                 forTenant / tenantTransaction / asSystem / systemTransaction, TENANT_MODELS
   src/provision.ts               provisionGym(): gym + system roles + main branch + owner
@@ -96,7 +112,11 @@ packages/shared/src/             used by API, web and (later) mobile; built with
   permissions.ts                 PERMISSIONS catalog (e.g. members.read)
   roles.ts                       SYSTEM_ROLES: OWNER, MANAGER, RECEPTIONIST, TRAINER, MEMBER
   phone.ts                       normalizeIndianMobile → +91XXXXXXXXXX
-  schemas/{common,auth,member}.ts  Zod schemas + DTO types (single source of validation)
+  dates.ts                       date-only helpers: todayIn(tz), addDays, daysBetween, to/fromDateOnly
+  money.ts                       formatINR, paiseToRupees, GST_RATES_BPS, taxPaise
+  billing.ts                     taxLines (CGST/SGST, IGST, none), membershipChargeLines, financialYear, invoiceNumber
+  csv.ts                         parseCsv, toCsv (formula-safe), membersFromCsv (import column mapping)
+  schemas/{common,auth,member,gym,plan,membership,invoice,attendance,lead,report}.ts  Zod schemas + DTOs (single source of validation)
 packages/ui/src/                 Button, Input/Select/Textarea/Field, Card, Badge (TS source, Tailwind)
 packages/config/                 tsconfig presets + ESLint configs (base / nest / react)
 infra/                           docker-compose (dev only), postgres/init.sql (creates non-superuser role)
@@ -118,6 +138,9 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
   Superusers and BYPASSRLS roles silently skip RLS; the API warns at startup.
 - `PrismaService.system` / `systemTransaction` bypass RLS. Use them only for auth lookups,
   provisioning, super-admin and background jobs. Never in normal gym feature code.
+- **Row locks:** use `SELECT 1 … FOR NO KEY UPDATE` (see `lockMember`, `lockInvoice`), never
+  `FOR UPDATE`: inserts in the same transactions take FK key-share locks on those rows, and
+  `FOR UPDATE` deadlocks two parallel requests. Lock order: Member, then Gym, then Invoice.
 - **Foreign-key checks bypass RLS.** If a request supplies an ID of another record
   (branchId, planId, memberId…), verify it belongs to the caller's gym with the tenant client
   first (see `assertBranch` in `members.service.ts`).
@@ -161,7 +184,16 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 - Phones: store E.164 `+91XXXXXXXXXX` via `indianMobileSchema`.
 - Members are soft-deleted (`deletedAt`); always filter `deletedAt: null`.
 - Member codes (`M0001`…) are allocated with a row lock on `Gym.nextMemberNumber` inside a transaction.
-- Dates of birth etc. are date-only strings (`YYYY-MM-DD`) in DTOs.
+- Dates of birth etc. are date-only strings (`YYYY-MM-DD`) in DTOs. "Today" is the gym's date
+  (`db.today()`, Asia/Kolkata by default), never the server's. Use the helpers in `dates.ts`.
+- Invoices: issued only with a membership sale, in its transaction. Numbers `INV/26-27/0001`
+  (GST caps them at 16 chars, so prefixes are max 4), gap-free per financial year (Apr–Mar).
+  Seller/buyer details are copied at issue; never delete or edit an invoice, cancel it (unpaid
+  only, `billing.refund`). Cancelling a membership cancels its unpaid invoice too, so it
+  needs `billing.refund` then. Membership responses hide `invoice` without `billing.read`. No GSTIN = bill of supply without tax. Always compute GST with
+  `taxLines()` from shared so the web preview and the invoice agree.
+- Membership dates are inclusive (a 30-day plan from the 1st ends on the 30th). Stored status
+  is ACTIVE/FROZEN/EXPIRED/CANCELLED; UPCOMING/EXPIRED are also derived from dates on read.
 
 ### Security rules (details in docs/SECURITY.md)
 
@@ -175,7 +207,10 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 
 ## Testing notes
 
-- Unit: `node:test` in packages/shared and packages/db, Jest in apps/api (`*.spec.ts`).
+- Unit: `node:test` in packages/shared, packages/db and apps/web (BFF session helpers, run with
+  `--conditions=react-server` so `server-only` loads outside Next.js), Jest in apps/api (`*.spec.ts`).
+- `tenancy.e2e-spec.ts` fails if a table with a `gymId` column is missing from `TENANT_MODELS` or
+  has no forced RLS: add both for every new gym table.
 - e2e (`apps/api/test`): boots the real `AppModule` via `createTestApp()`, uses the real DB,
   creates throwaway gyms (`createGym`) and deletes them after. `CapturingOtpSender` captures codes.
   `test/setup-env.ts` raises the rate limits for tests.
@@ -185,12 +220,27 @@ infra/                           docker-compose (dev only), postgres/init.sql (c
 
 - `packages/shared` is consumed from `dist/`. Turbo builds it first; if types look stale, run `pnpm build --filter @fitflow/shared`.
 - Prisma interactive transactions cannot run on an extended client: use `tenantTransaction` / `systemTransaction`, not `db.client.$transaction(async …)`.
+- `NODE_ENV` is required (no default) so production safety checks can never be skipped by a
+  missing setting. Add `NODE_ENV=development` to an older local `.env`.
 - The web app reads the repo-root `.env` (see `next.config.ts`). There is no separate `apps/web/.env`.
+- The daily job runs on a timer inside each API process (not in tests: call `DailyJobsService.run(now)`).
+  Two processes running it is safe (reminders are unique per member, kind and day; sending claims
+  each row first) but does the work twice: move it to BullMQ before running several API instances.
 - Rate-limit storage is in memory, so it is per API instance. Add a Redis store before running multiple instances.
 - Windows: if `pnpm` is not found, run `corepack enable` from an admin shell.
+- The database must be UTF-8 (Indian-language names, ₹). `init.sql` and `pnpm db:embedded` now
+  force it; a `.pgdata` folder created before 2026-11-27 is WIN1252 on Windows: delete or rename
+  it and run `pnpm db:embedded`, `pnpm db:deploy`, `pnpm db:seed` again.
 
 ## Working agreements
 
 - Keep changes scoped to the task, and follow the members module's patterns.
 - Don't commit or push unless asked. Branch off `main` first.
 - Update PLAN.md status when a module ships, and this file when structure or rules change.
+- Every slice updates [FEATURES.md](FEATURES.md) in the same commit: move its items from
+  Upcoming → In progress → Shipped, add the commit hash and branch (amend the hash in a
+  follow-up if needed, since a commit can't contain its own hash), and list anything deferred
+  with ⏸.
+- Shell `for` loops and other commands with long output: send the output to a temp file
+  outside the repo (e.g. `> /tmp/fitflow-<task>.log 2>&1`), then show only the lines that
+  matter (`grep`, `tail -n`, `head -n`). Don't print whole files or logs into the conversation.

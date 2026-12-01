@@ -100,7 +100,7 @@ describe('Members + role permissions', () => {
       .expect(403);
   });
 
-  it('owner can soft-delete; deleted members disappear from the API', async () => {
+  it('owner can soft-delete; removed members leave lists but stay readable, read-only', async () => {
     const created = await http()
       .post('/v1/members')
       .set(as('owner'))
@@ -108,7 +108,15 @@ describe('Members + role permissions', () => {
       .expect(201);
     const id = created.body.id as string;
     await http().delete(`/v1/members/${id}`).set(as('owner')).expect(204);
-    await http().get(`/v1/members/${id}`).set(as('owner')).expect(404);
+
+    // Still readable (their invoices link here), marked as removed...
+    const removed = await http().get(`/v1/members/${id}`).set(as('owner')).expect(200);
+    expect(removed.body.deletedAt).not.toBeNull();
+    // ...but gone from lists and no longer editable or removable.
+    const list = await http().get('/v1/members?pageSize=100').set(as('owner')).expect(200);
+    expect(list.body.items.some((m: { id: string }) => m.id === id)).toBe(false);
+    await http().patch(`/v1/members/${id}`).set(as('owner')).send({ firstName: 'X' }).expect(404);
+    await http().delete(`/v1/members/${id}`).set(as('owner')).expect(404);
 
     const row = await asSystem(prisma).member.findUnique({ where: { id } });
     expect(row?.deletedAt).not.toBeNull();

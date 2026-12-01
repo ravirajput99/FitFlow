@@ -11,6 +11,8 @@ export interface RequestContext {
   roleKey?: string | null;
   permissions?: Permission[];
   isSuperAdmin?: boolean;
+  /** Per-request cache: today's date (YYYY-MM-DD) in the gym's time zone. */
+  gymToday?: string;
   /** Per-request cache for the tenant-scoped Prisma client. */
   tenantClient?: unknown;
 }
@@ -26,6 +28,11 @@ export function currentContext(): RequestContext {
   const ctx = storage.getStore();
   if (!ctx) throw new Error('No request context: is requestContextMiddleware registered?');
   return ctx;
+}
+
+/** Does the current caller hold this permission? For data that only some roles may see. */
+export function callerCan(permission: Permission): boolean {
+  return currentContext().permissions?.includes(permission) ?? false;
 }
 
 /** For background jobs and tests: run code with an explicit context. */

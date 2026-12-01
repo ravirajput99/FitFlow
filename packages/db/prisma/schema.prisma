@@ -29,6 +29,50 @@ enum Gender {
   OTHER
 }
 
+enum InvoiceStatus {
+  UNPAID
+  PARTLY_PAID
+  PAID
+  CANCELLED
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  TRIAL
+  WON
+  LOST
+}
+
+enum LeadSource {
+  WALK_IN
+  PHONE
+  WEBSITE
+  SOCIAL
+  REFERRAL
+  OTHER
+}
+
+enum ReminderKind {
+  RENEWAL
+  DUES
+  BIRTHDAY
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 enum MembershipStatus {
   ACTIVE
   FROZEN
@@ -38,38 +82,50 @@ enum MembershipStatus {
 
 /// A gym business that subscribes to FitFlow (the tenant).
 model Gym {
-  id               String    @id @default(cuid())
-  slug             String    @unique
-  name             String
-  legalName        String?
-  gstin            String?
+  id                String    @id @default(cuid())
+  slug              String    @unique
+  name              String
+  legalName         String?
+  gstin             String?
   /// Two-digit GST state code (e.g. "27" Maharashtra); decides CGST+SGST vs IGST.
-  gstStateCode     String?
-  phone            String?
-  email            String?
-  address          String?
-  city             String?
-  state            String?
-  pincode          String?
-  logoUrl          String?
-  timezone         String    @default("Asia/Kolkata")
-  currency         String    @default("INR")
-  invoicePrefix    String    @default("INV")
-  memberCodePrefix String    @default("M")
+  gstStateCode      String?
+  phone             String?
+  email             String?
+  address           String?
+  city              String?
+  state             String?
+  pincode           String?
+  logoUrl           String?
+  timezone          String    @default("Asia/Kolkata")
+  currency          String    @default("INR")
+  invoicePrefix     String    @default("INV")
+  memberCodePrefix  String    @default("M")
+  /// Free text shown to members, e.g. "Mon–Sat 6 am–10 pm, Sun 7 am–12 pm".
+  openingHours      String?
   /// Next number used to build member codes (e.g. M0001). Incremented atomically.
-  nextMemberNumber Int       @default(1)
-  status           GymStatus @default(TRIAL)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  nextMemberNumber  Int       @default(1)
+  /// Financial year of the last invoice ("2026-27") and the next number in it. Numbers are
+  /// allocated under a row lock in the same transaction as the invoice: no gaps, no repeats.
+  invoiceFy         String?
+  nextInvoiceNumber Int       @default(1)
+  status            GymStatus @default(TRIAL)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  branches    Branch[]
-  roles       Role[]
-  users       User[]
-  members     Member[]
-  plans       Plan[]
-  memberships Membership[]
-  auditLogs   AuditLog[]
-  otpCodes    OtpCode[]
+  branches     Branch[]
+  roles        Role[]
+  users        User[]
+  members      Member[]
+  plans        Plan[]
+  memberships  Membership[]
+  invoices     Invoice[]
+  invoiceItems InvoiceItem[]
+  payments     Payment[]
+  checkIns     CheckIn[]
+  leads        Lead[]
+  reminders    Reminder[]
+  auditLogs    AuditLog[]
+  otpCodes     OtpCode[]
 }
 
 model Branch {
@@ -168,6 +224,11 @@ model Member {
   branch      Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   memberships Membership[]
+  invoices    Invoice[]
+  payments    Payment[]
+  checkIns    CheckIn[]
+  reminders   Reminder[]
+  lead        Lead?
 
   @@unique([gymId, memberCode])
   @@index([gymId, deletedAt, createdAt])
@@ -197,26 +258,182 @@ model Plan {
   @@index([gymId])
 }
 
+/// A member's purchase of a plan. Dates are inclusive: the member may attend on endDate.
+/// Price fields are copied from the plan at sale time, so later plan edits don't change history.
 model Membership {
-  id            String           @id @default(cuid())
-  gymId         String
-  memberId      String
-  planId        String
-  startDate     DateTime         @db.Date
-  endDate       DateTime         @db.Date
-  status        MembershipStatus @default(ACTIVE)
-  pricePaise    Int
-  discountPaise Int              @default(0)
-  notes         String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id              String           @id @default(cuid())
+  gymId           String
+  memberId        String
+  planId          String
+  startDate       DateTime         @db.Date
+  endDate         DateTime         @db.Date
+  status          MembershipStatus @default(ACTIVE)
+  pricePaise      Int
+  discountPaise   Int              @default(0)
+  /// Charged only on a member's first membership.
+  joiningFeePaise Int              @default(0)
+  /// Set while FROZEN: the first day of the freeze. Unfreezing pushes endDate out.
+  frozenFrom      DateTime?        @db.Date
+  /// Total days this membership has been frozen (endDate already includes them).
+  frozenDays      Int              @default(0)
+  /// Day the last freeze ended. A back-dated freeze may not start before it (no double count).
+  resumedOn       DateTime?        @db.Date
+  cancelledAt     DateTime?
+  cancelReason    String?
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
-  gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member Member @relation(fields: [memberId], references: [id], onDelete: Restrict)
-  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+  gym     Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member  Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  plan    Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  invoice Invoice?
 
   @@index([gymId, memberId])
   @@index([gymId, status, endDate])
+}
+
+/// A GST tax invoice, or a bill of supply when the gym had no GSTIN. Seller and buyer details
+/// are copied at issue time: a printed invoice must never change. Never deleted; cancel instead.
+model Invoice {
+  id            String        @id @default(cuid())
+  gymId         String
+  memberId      String
+  membershipId  String?       @unique
+  number        String
+  financialYear String
+  issueDate     DateTime      @db.Date
+  status        InvoiceStatus @default(UNPAID)
+  gstRegistered Boolean
+  sellerName    String
+  sellerGstin   String?
+  sellerAddress String?
+  /// GST state code where the service is supplied: the gym's own state.
+  placeOfSupply String?
+  buyerName     String
+  buyerPhone    String
+  /// Required on the invoice for unregistered buyers when taxable value is ₹50,000+ (Rule 46).
+  buyerAddress  String?
+  taxablePaise  Int
+  cgstPaise     Int           @default(0)
+  sgstPaise     Int           @default(0)
+  igstPaise     Int           @default(0)
+  totalPaise    Int
+  paidPaise     Int           @default(0)
+  cancelledAt   DateTime?
+  cancelReason  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  gym        Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member        @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  membership Membership?   @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  items      InvoiceItem[]
+  payments   Payment[]
+
+  @@unique([gymId, number])
+  @@index([gymId, status, issueDate])
+  @@index([gymId, memberId])
+}
+
+model InvoiceItem {
+  id            String @id @default(cuid())
+  gymId         String
+  invoiceId     String
+  description   String
+  sacCode       String
+  pricePaise    Int
+  discountPaise Int    @default(0)
+  taxablePaise  Int
+  /// 0 on a bill of supply.
+  taxRateBps    Int
+  cgstPaise     Int    @default(0)
+  sgstPaise     Int    @default(0)
+  igstPaise     Int    @default(0)
+  totalPaise    Int
+
+  gym     Gym     @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([gymId, invoiceId])
+}
+
+/// Money received against an invoice. Corrections are not supported yet (no refunds/voids).
+model Payment {
+  id          String      @id @default(cuid())
+  gymId       String
+  invoiceId   String
+  memberId    String
+  amountPaise Int
+  mode        PaymentMode
+  reference   String?
+  paidOn      DateTime    @db.Date
+  createdAt   DateTime    @default(now())
+
+  gym     Gym     @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  member  Member  @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, invoiceId])
+  @@index([gymId, paidOn])
+}
+
+/// One visit. `date` is the gym-local day, for daily lists and reports.
+model CheckIn {
+  id        String   @id @default(cuid())
+  gymId     String
+  memberId  String
+  date      DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, date])
+  @@index([gymId, memberId, createdAt])
+}
+
+/// An enquiry from a prospective member. Converting it creates a Member and links it.
+model Lead {
+  id         String     @id @default(cuid())
+  gymId      String
+  name       String
+  phone      String
+  email      String?
+  source     LeadSource @default(WALK_IN)
+  status     LeadStatus @default(NEW)
+  interest   String?
+  notes      String?
+  /// Next follow-up call (gym-local date).
+  followUpOn DateTime?  @db.Date
+  memberId   String?    @unique
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  gym    Gym     @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([gymId, status, followUpOn])
+}
+
+/// A renewal / dues / birthday message for one member on one gym-local day (never twice).
+model Reminder {
+  id        String         @id @default(cuid())
+  gymId     String
+  memberId  String
+  kind      ReminderKind
+  date      DateTime       @db.Date
+  phone     String
+  message   String
+  status    ReminderStatus @default(PENDING)
+  sentAt    DateTime?
+  createdAt DateTime       @default(now())
+
+  gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([gymId, memberId, kind, date])
+  @@index([status, createdAt])
 }
 
 /// Who changed what. gymId is null for platform-level (super-admin) actions.

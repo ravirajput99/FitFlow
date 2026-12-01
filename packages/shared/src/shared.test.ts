@@ -2,6 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PERMISSIONS,
+  memberImportSchema,
+  membersFromCsv,
+  parseCsv,
+  toCsv,
+  financialYear,
+  invoiceNumber,
+  membershipChargeLines,
+  taxLines,
+  addDays,
+  daysBetween,
+  formatINR,
+  gymSettingsUpdateSchema,
+  membershipDisplayStatus,
+  paiseToRupees,
+  planCreateSchema,
+  planUpdateSchema,
+  rupeesSchema,
+  taxPaise,
+  todayIn,
   PERMISSIONS,
   SYSTEM_ROLES,
   memberCreateSchema,
@@ -62,4 +81,148 @@ test('system roles only use known permissions; owner has all of them', () => {
   }
   assert.deepEqual(SYSTEM_ROLES.OWNER.permissions, ALL_PERMISSIONS);
   assert.ok(!SYSTEM_ROLES.RECEPTIONIST.permissions.includes(PERMISSIONS.MEMBERS_DELETE));
+});
+
+// ---- Phase 1: dates, money, plans, memberships, gym settings ----
+
+test('date-only helpers step across month and leap-year boundaries', () => {
+  assert.equal(addDays('2028-02-28', 1), '2028-02-29');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2026-03-01', -1), '2026-02-28');
+  assert.equal(daysBetween('2026-11-01', '2026-12-01'), 30);
+  // 20:00 UTC on 31 Dec is already 1 Jan in India.
+  assert.equal(todayIn('Asia/Kolkata', new Date('2026-12-31T20:00:00Z')), '2027-01-01');
+});
+
+test('rupees input becomes integer paise', () => {
+  assert.equal(rupeesSchema.parse('1500'), 150000);
+  assert.equal(rupeesSchema.parse('₹1,500.5'), 150050);
+  assert.equal(rupeesSchema.parse(0), 0);
+  assert.equal(rupeesSchema.safeParse('15.555').success, false);
+  assert.equal(rupeesSchema.safeParse('-5').success, false);
+  assert.equal(rupeesSchema.safeParse('99999999').success, false); // above ₹10 lakh
+  assert.equal(paiseToRupees(150050), '1500.50');
+  assert.equal(paiseToRupees(150000), '1500');
+  assert.equal(taxPaise(150000, 1800), 27000);
+  assert.match(formatINR(150000), /1,500/);
+});
+
+test('plan PATCH does not re-apply create defaults', () => {
+  assert.deepEqual(planUpdateSchema.parse({ name: 'Gold' }), { name: 'Gold' });
+  const created = planCreateSchema.parse({ name: 'Gold', durationDays: '30', pricePaise: 100 });
+  assert.equal(created.taxRateBps, 1800);
+  assert.equal(created.sacCode, '999723');
+  assert.equal(
+    planCreateSchema.safeParse({ name: 'X', durationDays: 30, pricePaise: 1, taxRateBps: 1700 })
+      .success,
+    false,
+  );
+});
+
+test('membership display status follows the dates', () => {
+  const m = { status: 'ACTIVE' as const, startDate: '2026-11-10', endDate: '2026-12-09' };
+  assert.equal(membershipDisplayStatus(m, '2026-11-09'), 'UPCOMING');
+  assert.equal(membershipDisplayStatus(m, '2026-11-10'), 'ACTIVE');
+  assert.equal(membershipDisplayStatus(m, '2026-12-09'), 'ACTIVE');
+  assert.equal(membershipDisplayStatus(m, '2026-12-10'), 'EXPIRED');
+  assert.equal(membershipDisplayStatus({ ...m, status: 'FROZEN' }, '2026-11-20'), 'FROZEN');
+});
+
+test('gym settings validate GSTIN against the state code', () => {
+  const ok = gymSettingsUpdateSchema.safeParse({ gstStateCode: '27', gstin: '27abcde1234f1z5' });
+  assert.equal(ok.success, true);
+  assert.equal(ok.success && ok.data.gstin, '27ABCDE1234F1Z5');
+  assert.equal(
+    gymSettingsUpdateSchema.safeParse({ gstStateCode: '29', gstin: '27ABCDE1234F1Z5' }).success,
+    false,
+  );
+  // Blank clears the value on PATCH.
+  assert.deepEqual(gymSettingsUpdateSchema.parse({ gstin: '' }), { gstin: null });
+});
+
+test('financial year and invoice numbers follow GST rules', () => {
+  assert.equal(financialYear('2026-03-31'), '2025-26');
+  assert.equal(financialYear('2026-04-01'), '2026-27');
+  assert.equal(financialYear('2099-12-01'), '2099-00');
+  assert.equal(invoiceNumber('INV', '2026-27', 1), 'INV/26-27/0001');
+  // 4-char prefix and a 5-digit sequence still fit the 16-character legal limit.
+  assert.equal(invoiceNumber('GOLD', '2026-27', 12345).length, 16);
+});
+
+test('GST is split per line: CGST + SGST, IGST, or none for a bill of supply', () => {
+  const plan = {
+    name: 'Monthly',
+    durationDays: 30,
+    pricePaise: 150000,
+    joiningFeePaise: 50000,
+    taxRateBps: 1800,
+    sacCode: '999723',
+  };
+  const lines = membershipChargeLines(plan, 10000, true);
+  assert.equal(lines.length, 2);
+  assert.equal(membershipChargeLines(plan, 0, false).length, 1);
+
+  const intra = taxLines(lines, 'intra');
+  assert.equal(intra.taxablePaise, 190000);
+  assert.equal(intra.cgstPaise, 17100);
+  assert.equal(intra.sgstPaise, 17100);
+  assert.equal(intra.igstPaise, 0);
+  assert.equal(intra.totalPaise, 224200);
+
+  const inter = taxLines(lines, 'inter');
+  assert.equal(inter.igstPaise, 34200);
+  assert.equal(inter.totalPaise, 224200);
+
+  const none = taxLines(lines, 'none');
+  assert.equal(none.totalPaise, 190000);
+  assert.equal(none.lines[0]!.taxRateBps, 0);
+
+  // Odd paise: each half is rounded on its own, and the total is their sum.
+  const odd = taxLines(
+    [{ description: 'x', sacCode: '999723', pricePaise: 101, discountPaise: 0, taxRateBps: 1800 }],
+    'intra',
+  );
+  assert.equal(odd.cgstPaise, 9);
+  assert.equal(odd.totalPaise, 101 + 9 + 9);
+});
+
+test('CSV: quotes, escaped quotes, CRLF, BOM and blank lines', () => {
+  const text = '\uFEFFName,Notes\r\n"Sharma, Aarav","said ""hi"""\r\n\r\nDiya,"two\nlines"\n';
+  assert.deepEqual(parseCsv(text), [
+    ['Name', 'Notes'],
+    ['Sharma, Aarav', 'said "hi"'],
+    ['Diya', 'two\nlines'],
+  ]);
+  // Round trip, and formula-looking cells are defused for Excel.
+  assert.deepEqual(
+    parseCsv(
+      toCsv([
+        ['a,b', 'x"y'],
+        ['=SUM(A1)', 5],
+      ]),
+    ),
+    [
+      ['a,b', 'x"y'],
+      ["'=SUM(A1)", '5'],
+    ],
+  );
+});
+
+test('member sheets map to import rows that the import schema accepts', () => {
+  const { rows, unknownColumns } = membersFromCsv(
+    parseCsv(
+      'Name,Mobile No.,Gender,DOB,Tags,Locker\nAarav Kumar Sharma,98110 00001,M,5/3/1990,morning; weight-loss,12\n',
+    ),
+  );
+  assert.deepEqual(unknownColumns, ['Locker']);
+  assert.deepEqual(rows[0], {
+    firstName: 'Aarav',
+    lastName: 'Kumar Sharma',
+    phone: '98110 00001',
+    gender: 'MALE',
+    dateOfBirth: '1990-03-05',
+    tags: ['morning', 'weight-loss'],
+  });
+  const parsed = memberImportSchema.parse({ rows });
+  assert.equal(parsed.rows[0]!.phone, '+919811000001');
 });

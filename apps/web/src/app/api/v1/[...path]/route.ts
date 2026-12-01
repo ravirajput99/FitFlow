@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   ACCESS_COOKIE,
   API_URL,
+  IMPORT_MAX_BYTES,
+  MAX_BODY_BYTES,
   REFRESH_COOKIE,
   clearSession,
   isSameOrigin,
@@ -28,7 +30,9 @@ async function proxy(req: NextRequest, { params }: { params: Promise<{ path: str
   }
   const url = `${API_URL}/v1/${path.map(encodeURIComponent).join('/')}${req.nextUrl.search}`;
 
-  const body = isRead ? undefined : await readBody(req);
+  // Member import posts up to 500 rows in one request; everything else stays small.
+  const limit = path.join('/') === 'members/import' ? IMPORT_MAX_BYTES : MAX_BODY_BYTES;
+  const body = isRead ? undefined : await readBody(req, limit);
   if (body === null) {
     return NextResponse.json({ message: 'Request body too large' }, { status: 413 });
   }
@@ -62,7 +66,8 @@ async function proxy(req: NextRequest, { params }: { params: Promise<{ path: str
     }
 
     // Only the body and content type are passed back: no upstream cookies or server headers.
-    const res = new NextResponse(upstream.status === 204 ? null : await upstream.text(), {
+    // Raw bytes, not text(): text() drops a leading BOM, which Excel needs for UTF-8 CSVs.
+    const res = new NextResponse(upstream.status === 204 ? null : await upstream.arrayBuffer(), {
       status: upstream.status,
       headers: {
         'content-type': upstream.headers.get('content-type') ?? 'application/json',
@@ -72,6 +77,7 @@ async function proxy(req: NextRequest, { params }: { params: Promise<{ path: str
     if (refreshed) setSession(res, refreshed);
     return res;
   } catch {
+    // API down, deploying or rate-limiting the refresh: keep the session cookies untouched.
     return NextResponse.json({ message: 'Cannot reach the FitFlow API' }, { status: 502 });
   }
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  BarChart3,
   CalendarCheck,
   CreditCard,
   Dumbbell,
@@ -26,19 +25,26 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   permission?: Permission;
-  /** Module not built yet: shown so the roadmap is visible, but disabled. */
-  soon?: boolean;
 }
 
 const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/members', label: 'Members', icon: Users, permission: PERMISSIONS.MEMBERS_READ },
-  { href: '/plans', label: 'Plans & renewals', icon: Ticket, soon: true },
-  { href: '/billing', label: 'Billing', icon: CreditCard, soon: true },
-  { href: '/attendance', label: 'Attendance', icon: CalendarCheck, soon: true },
-  { href: '/enquiries', label: 'Enquiries', icon: MessageSquare, soon: true },
-  { href: '/reports', label: 'Reports', icon: BarChart3, soon: true },
-  { href: '/settings', label: 'Settings', icon: Settings, soon: true },
+  { href: '/plans', label: 'Plans', icon: Ticket, permission: PERMISSIONS.PLANS_READ },
+  { href: '/billing', label: 'Billing', icon: CreditCard, permission: PERMISSIONS.BILLING_READ },
+  {
+    href: '/attendance',
+    label: 'Attendance',
+    icon: CalendarCheck,
+    permission: PERMISSIONS.ATTENDANCE_READ,
+  },
+  {
+    href: '/enquiries',
+    label: 'Enquiries',
+    icon: MessageSquare,
+    permission: PERMISSIONS.LEADS_READ,
+  },
+  { href: '/settings', label: 'Settings', icon: Settings, permission: PERMISSIONS.SETTINGS_MANAGE },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -59,19 +65,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       {NAV.filter((item) => !item.permission || can(item.permission)).map((item) => {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
         const Icon = item.icon;
-        if (item.soon) {
-          return (
-            <span
-              key={item.href}
-              className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-fg-muted/70"
-              title="Coming soon"
-            >
-              <Icon size={18} aria-hidden />
-              {item.label}
-              <span className="ml-auto text-[10px] uppercase tracking-wide">soon</span>
-            </span>
-          );
-        }
         return (
           <Link
             key={item.href}
@@ -93,7 +86,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="hidden w-60 shrink-0 border-r border-border bg-surface md:block">
+      <aside className="hidden w-60 shrink-0 border-r border-border bg-surface md:block print:hidden">
         <div className="flex h-14 items-center gap-2 border-b border-border px-4 font-semibold">
           <Dumbbell size={20} className="text-primary" aria-hidden />
           FitFlow
@@ -102,7 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-3 border-b border-border bg-surface px-4">
+        <header className="flex h-14 items-center gap-3 border-b border-border bg-surface px-4 print:hidden">
           <Button
             variant="ghost"
             size="icon"

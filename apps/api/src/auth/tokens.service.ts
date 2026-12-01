@@ -68,6 +68,10 @@ export class TokensService {
   }
 
   private async createRefreshToken(userId: string, meta: ClientMeta): Promise<string> {
+    // Housekeeping: expired tokens are useless. Revoked but unexpired ones stay for reuse detection.
+    await this.prisma.system.refreshToken.deleteMany({
+      where: { userId, expiresAt: { lt: new Date() } },
+    });
     const secret = randomBytes(32).toString('base64url');
     const row = await this.prisma.system.refreshToken.create({
       data: {

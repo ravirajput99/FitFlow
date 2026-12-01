@@ -7,23 +7,26 @@ import { asSystem, provisionGym, type PrismaClient } from '@fitflow/db';
 import type { LoginResponse, SystemRoleKey } from '@fitflow/shared';
 import { configureApp } from '../src/app.factory';
 import { AppModule } from '../src/app.module';
-import { OtpSender } from '../src/auth/otp-sender';
+import { MessageSender } from '../src/notifications/message-sender';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 export const PASSWORD = 'Test@12345';
 
-/** Captures OTP codes instead of sending them. */
-export class CapturingOtpSender extends OtpSender {
+/** Captures messages instead of sending them; `codes` holds the last login code per phone. */
+export class CapturingSender extends MessageSender {
   readonly codes = new Map<string, string>();
-  async send(phone: string, code: string) {
-    this.codes.set(phone, code);
+  readonly sent: { phone: string; text: string }[] = [];
+  async send(phone: string, text: string) {
+    this.sent.push({ phone, text });
+    const code = /^(\d{6}) is your FitFlow login code/.exec(text)?.[1];
+    if (code) this.codes.set(phone, code);
   }
 }
 
 export async function createTestApp() {
-  const otp = new CapturingOtpSender();
+  const otp = new CapturingSender();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(OtpSender)
+    .overrideProvider(MessageSender)
     .useValue(otp)
     .compile();
   const app = configureApp(moduleRef.createNestApplication({ logger: ['error'] }));

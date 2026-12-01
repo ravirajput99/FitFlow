@@ -9,7 +9,12 @@ import { z } from 'zod';
  */
 const envSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Required, no default: the production checks below must not be skipped by a deploy that
+    // forgot to set it.
+    NODE_ENV: z.enum(
+      ['development', 'test', 'production'],
+      'Set NODE_ENV to development, test or production',
+    ),
     DATABASE_URL: z.string().min(1),
     API_PORT: z.coerce.number().int().default(4000),
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
@@ -24,7 +29,9 @@ const envSchema = z
           .map((s) => s.trim())
           .filter(Boolean),
       ),
-    OTP_PROVIDER: z.enum(['log', 'msg91']).default('log'),
+    /** Who sends login codes and reminders. "log" prints them (development only). */
+    // Only "log" exists so far, which production refuses: add the MSG91 sender before going live.
+    SMS_PROVIDER: z.enum(['log']).default('log'),
     /** Requests per minute allowed on each public auth endpoint, per client IP. */
     AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
     /** Requests per minute for everything else: per user when logged in, else per IP. */
@@ -45,11 +52,12 @@ const envSchema = z
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
-    if (env.OTP_PROVIDER === 'log') {
+    if (env.SMS_PROVIDER === 'log') {
       ctx.addIssue({
         code: 'custom',
-        path: ['OTP_PROVIDER'],
-        message: 'OTP_PROVIDER=log prints login codes to the console; not allowed in production',
+        path: ['SMS_PROVIDER'],
+        message:
+          'SMS_PROVIDER=log prints login codes to the console; add a real SMS provider before production',
       });
     }
     if (/change-me/i.test(env.JWT_ACCESS_SECRET)) {

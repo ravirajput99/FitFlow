@@ -45,3 +45,11 @@ export function ApiZodQuery(schema: z.ZodObject) {
     ),
   );
 }
+
+/**
+ * A 400 in the same shape as ZodPipe failures, for rules that need the database
+ * (unknown plan, discount above price...). The web forms show it next to `path`.
+ */
+export function fieldError(path: string, message: string): BadRequestException {
+  return new BadRequestException({ message, issues: [{ path, message }] });
+}

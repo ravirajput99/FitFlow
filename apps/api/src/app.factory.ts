@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { requestContextMiddleware } from './common/request-context';
@@ -11,6 +12,8 @@ export function configureApp(app: INestApplication): INestApplication {
   app.getHttpAdapter().getInstance().set('trust proxy', config.TRUST_PROXY);
   app.use(requestContextMiddleware);
   app.use(helmet());
+  // 1 MB: member import sends up to 500 rows at once (the default 100 KB fits ~250).
+  (app as NestExpressApplication).useBodyParser('json', { limit: '1mb' });
   app.enableCors({ origin: config.CORS_ORIGINS, credentials: true });
   app.setGlobalPrefix('v1', { exclude: ['health'] });
   app.enableShutdownHooks();

@@ -12,6 +12,12 @@ export const TENANT_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.Model
   'Plan',
   'Membership',
   'AuditLog',
+  'Invoice',
+  'InvoiceItem',
+  'Payment',
+  'CheckIn',
+  'Lead',
+  'Reminder',
 ]);
 
 /** Operations whose `where` gets `gymId` added. */

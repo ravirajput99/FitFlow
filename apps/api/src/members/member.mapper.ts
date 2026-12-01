@@ -24,5 +24,6 @@ export function toMemberDto(m: Member): MemberDto {
     joinedAt: m.joinedAt.toISOString(),
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
+    deletedAt: m.deletedAt?.toISOString() ?? null,
   };
 }

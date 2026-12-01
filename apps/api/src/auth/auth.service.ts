@@ -12,7 +12,7 @@ import type {
   SystemRoleKey,
 } from '@fitflow/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { OtpSender } from './otp-sender';
+import { MessageSender } from '../notifications/message-sender';
 import { TokensService, toAuthUser, type ClientMeta, type UserWithRole } from './tokens.service';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -46,7 +46,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokensService,
-    private readonly otpSender: OtpSender,
+    private readonly messages: MessageSender,
   ) {}
 
   private get db() {
@@ -110,11 +110,16 @@ export class AuthService {
     if (!gym) return;
     if (!(await this.otpAccount(gym.id, input.phone))) return;
 
+    // Housekeeping: codes older than the 1-hour window are expired and no longer counted.
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    await this.db.otpCode.deleteMany({
+      where: { gymId: gym.id, phone: input.phone, createdAt: { lt: hourAgo } },
+    });
     const recent = await this.db.otpCode.count({
       where: {
         gymId: gym.id,
         phone: input.phone,
-        createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) },
+        createdAt: { gt: hourAgo },
       },
     });
     if (recent >= OTP_MAX_PER_HOUR) {
@@ -133,7 +138,10 @@ export class AuthService {
         expiresAt: new Date(Date.now() + OTP_TTL_MS),
       },
     });
-    await this.otpSender.send(input.phone, code);
+    await this.messages.send(
+      input.phone,
+      `${code} is your FitFlow login code for ${gym.name}. It expires in 5 minutes.`,
+    );
   }
 
   async verifyOtp(

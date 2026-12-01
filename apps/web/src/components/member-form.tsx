@@ -6,7 +6,7 @@ import { Controller, useForm, type Path } from 'react-hook-form';
 import type { z } from 'zod';
 import { GENDERS, memberUpdateSchema, type MemberDto } from '@fitflow/shared';
 import { Button, Card, CardContent, Field, Input, Select, Textarea } from '@fitflow/ui';
-import { ApiError } from '@/lib/api-client';
+import { applyServerErrors } from '@/lib/form-errors';
 
 /*
  * The form always submits every field, so it validates with the PATCH rules for both
@@ -71,13 +71,7 @@ export function MemberForm({
     try {
       await onSubmit(values);
     } catch (err) {
-      if (err instanceof ApiError && err.issues.length) {
-        for (const issue of err.issues) {
-          setError(issue.path as Path<FormInput>, { message: issue.message });
-        }
-      } else {
-        setFormError(err instanceof Error ? err.message : 'Could not save');
-      }
+      setFormError(applyServerErrors(err, setError));
     }
   });
 

@@ -3,7 +3,7 @@ import request from 'supertest';
 import { asSystem } from '@fitflow/db';
 import type { PrismaService } from '../src/prisma/prisma.service';
 import {
-  CapturingOtpSender,
+  CapturingSender,
   PASSWORD,
   addStaff,
   createGym,
@@ -18,7 +18,7 @@ import {
 describe('Security', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let otp: CapturingOtpSender;
+  let otp: CapturingSender;
   let gym: TestGym;
 
   beforeAll(async () => {
@@ -132,6 +132,31 @@ describe('Security', () => {
     otp.codes.delete(`+91${phone}`);
     await http().post('/v1/auth/otp/request').send({ gymSlug: gym.slug, phone }).expect(202);
     expect(otp.codes.has(`+91${phone}`)).toBe(false);
+  });
+
+  it('cleans up expired refresh tokens and old login codes', async () => {
+    const owner = await db().user.findFirstOrThrow({
+      where: { gymId: gym.id, email: gym.ownerEmail },
+    });
+    const staleToken = await db().refreshToken.create({
+      data: { userId: owner.id, tokenHash: 'stale', expiresAt: new Date(Date.now() - 1000) },
+    });
+    await login(app, gym.slug, gym.ownerEmail);
+    expect(await db().refreshToken.findUnique({ where: { id: staleToken.id } })).toBeNull();
+
+    const phone = randomMobile();
+    await addMember(phone);
+    const oldCode = await db().otpCode.create({
+      data: {
+        gymId: gym.id,
+        phone: `+91${phone}`,
+        codeHash: 'old',
+        expiresAt: new Date(Date.now() - 60 * 60 * 1000),
+        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      },
+    });
+    await http().post('/v1/auth/otp/request').send({ gymSlug: gym.slug, phone }).expect(202);
+    expect(await db().otpCode.findUnique({ where: { id: oldCode.id } })).toBeNull();
   });
 
   it('records the client IP forwarded by the web proxy', async () => {

@@ -8,25 +8,21 @@ export const loginSchema = z.object({
   email: z.email().trim().toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
 });
-export type LoginInput = z.input<typeof loginSchema>;
 
 export const otpRequestSchema = z.object({
   gymSlug: gymSlugSchema,
   phone: indianMobileSchema,
 });
-export type OtpRequestInput = z.input<typeof otpRequestSchema>;
 
 export const otpVerifySchema = z.object({
   gymSlug: gymSlugSchema,
   phone: indianMobileSchema,
   code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
 });
-export type OtpVerifyInput = z.input<typeof otpVerifySchema>;
 
 export const refreshSchema = z.object({
   refreshToken: z.string().min(10),
 });
-export type RefreshInput = z.input<typeof refreshSchema>;
 
 export interface AuthUser {
   id: string;

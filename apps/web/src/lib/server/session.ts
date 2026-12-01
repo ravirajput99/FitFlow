@@ -43,6 +43,11 @@ export function clearSession(res: NextResponse) {
  */
 const inflight = new Map<string, Promise<LoginResponse | null>>();
 
+/**
+ * Resolves to the new session, or null when the API rejected the refresh token (the user
+ * must log in again). Rejects when the API could not answer (down, deploying, 429, 5xx):
+ * callers must then keep the cookies, so a hiccup never logs anyone out.
+ */
 export function refreshSession(
   refreshToken: string | undefined,
   headers: Record<string, string> = {},
@@ -56,13 +61,19 @@ export function refreshSession(
     headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
     cache: 'no-store',
-  })
-    .then(async (r) => (r.ok ? ((await r.json()) as LoginResponse) : null))
-    .catch(() => null);
+  }).then(async (r) => {
+    if (r.ok) return (await r.json()) as LoginResponse;
+    if (r.status === 400 || r.status === 401) return null;
+    throw new Error(`Session refresh failed with HTTP ${r.status}`);
+  });
 
   inflight.set(refreshToken, promise);
-  // Keep the result briefly so requests that arrive just after still reuse it.
-  void promise.finally(() => setTimeout(() => inflight.delete(refreshToken), 30_000));
+  promise.then(
+    // Keep an answer briefly so requests that arrive just after still reuse it...
+    () => setTimeout(() => inflight.delete(refreshToken), 30_000),
+    // ...but forget a failure at once, so the next request tries again.
+    () => inflight.delete(refreshToken),
+  );
   return promise;
 }
 
@@ -71,6 +82,9 @@ export function refreshSession(
  * stops anyone from making this server buffer huge uploads in memory.
  */
 export const MAX_BODY_BYTES = 100 * 1024;
+
+/** Member import (up to 500 rows). Must match the API's JSON limit in app.factory.ts. */
+export const IMPORT_MAX_BYTES = 1024 * 1024;
 
 /** Reads the request body as text, or returns null if it is larger than `limit`. */
 export async function readBody(req: NextRequest, limit = MAX_BODY_BYTES): Promise<string | null> {

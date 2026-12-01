@@ -1,30 +1,19 @@
 import { z } from 'zod';
 import {
-  emptyToNull,
   emptyToUndefined,
   indianMobileSchema,
   isoDateSchema,
+  optionalField as optional,
   paginationQuerySchema,
+  type FieldMode,
 } from './common';
+import type { MembershipSummary } from './membership';
 
 export const GENDERS = ['MALE', 'FEMALE', 'OTHER'] as const;
 export const genderSchema = z.enum(GENDERS);
 export type Gender = z.infer<typeof genderSchema>;
 
-type Mode = 'create' | 'update';
-
-/**
- * Optional field semantics:
- *  - create: blank/null -> not set.
- *  - update (PATCH): missing -> leave unchanged; blank/null -> clear the stored value.
- */
-function optional<T extends z.ZodType>(schema: T, mode: Mode) {
-  return mode === 'create'
-    ? z.preprocess(emptyToUndefined, schema.optional())
-    : z.preprocess(emptyToNull, schema.nullable().optional());
-}
-
-function memberFields(mode: Mode) {
+function memberFields(mode: FieldMode) {
   return {
     firstName: z.string().trim().min(1, 'First name is required').max(60),
     lastName: optional(z.string().trim().max(60), mode),
@@ -37,7 +26,7 @@ function memberFields(mode: Mode) {
     emergencyContactPhone: optional(indianMobileSchema, mode),
     medicalNotes: optional(z.string().trim().max(1000), mode),
     tags: z.array(z.string().trim().min(1).max(30)).max(20),
-    branchId: optional(z.string(), mode),
+    branchId: optional(z.string().max(40), mode),
   };
 }
 
@@ -45,7 +34,6 @@ export const memberCreateSchema = z.object({
   ...memberFields('create'),
   tags: memberFields('create').tags.default([]),
 });
-export type MemberCreateInput = z.input<typeof memberCreateSchema>;
 export type MemberCreate = z.output<typeof memberCreateSchema>;
 
 /**
@@ -53,8 +41,16 @@ export type MemberCreate = z.output<typeof memberCreateSchema>;
  * applies defaults, so a PATCH without `tags` would silently clear the member's tags.
  */
 export const memberUpdateSchema = z.object(memberFields('update')).partial();
-export type MemberUpdateInput = z.input<typeof memberUpdateSchema>;
 export type MemberUpdate = z.output<typeof memberUpdateSchema>;
+
+/** Bulk import (from a CSV): all rows are checked; nothing is saved unless every row is valid. */
+export const memberImportSchema = z.object({
+  rows: z
+    .array(memberCreateSchema.omit({ branchId: true }))
+    .min(1, 'The file has no members')
+    .max(500, 'Import at most 500 members at a time'),
+});
+export type MemberImport = z.output<typeof memberImportSchema>;
 
 export const memberListQuerySchema = paginationQuerySchema.extend({
   search: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
@@ -82,4 +78,8 @@ export interface MemberDto {
   joinedAt: string;
   createdAt: string;
   updatedAt: string;
+  /** Set when the member was removed: such members are read-only and missing from lists. */
+  deletedAt: string | null;
+  /** Only in list results: the membership that matters today (running, else next, else last). */
+  currentMembership?: MembershipSummary | null;
 }

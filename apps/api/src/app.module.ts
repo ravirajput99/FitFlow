@@ -1,13 +1,21 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { AttendanceModule } from './attendance/attendance.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { env } from './config/env';
+import { GymModule } from './gym/gym.module';
 import { HealthController } from './health/health.controller';
+import { JobsModule } from './jobs/jobs.module';
+import { LeadsModule } from './leads/leads.module';
 import { MembersModule } from './members/members.module';
+import { MembershipsModule } from './memberships/memberships.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { PlansModule } from './plans/plans.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
@@ -16,6 +24,14 @@ import { PrismaModule } from './prisma/prisma.module';
     AuditModule,
     AuthModule,
     MembersModule,
+    GymModule,
+    PlansModule,
+    MembershipsModule,
+    AttendanceModule,
+    LeadsModule,
+    ReportsModule,
+    NotificationsModule,
+    JobsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaExceptionFilter }],

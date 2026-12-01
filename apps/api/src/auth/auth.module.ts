@@ -6,7 +6,6 @@ import { env } from '../config/env';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
-import { LogOtpSender, OtpSender } from './otp-sender';
 import { PermissionsGuard } from './permissions.guard';
 import { TokensService } from './tokens.service';
 
@@ -26,7 +25,6 @@ import { TokensService } from './tokens.service';
   providers: [
     AuthService,
     TokensService,
-    { provide: OtpSender, useClass: LogOtpSender },
     // Order matters: authenticate, then rate-limit (per user once known), then check permissions.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
