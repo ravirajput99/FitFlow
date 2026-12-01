@@ -8,8 +8,9 @@ to check, what was left out and what to watch when merging.
 
 ## Member import from other gym software (branch `import-from-other-software`)
 
-Written 2026-12-01. Commit `2897be0` and the follow-up that records its hash. Built on `main`
-(Phases 1 and 2 already merged), so it merges on its own.
+Written 2026-12-01. Commits `2897be0` (feature), the review fixes and the follow-ups that
+record the hashes. Built on `main` (Phases 1 and 2 already merged). **Merged into `main` by
+me on request** (a merge commit, no pull request), and pushed.
 
 **Why import, not scraping.** Logging in to a gym's old software with their password and
 reading its pages would break every time that product changes its screens, would mean
@@ -37,15 +38,28 @@ check the column guesses, import.
   needs `memberships.write`.
 - The member page shows a membership's notes ("Brought over from the previous software").
 
-**Review (my own, ponytail style):** 2 issues, both fixed:
+**Review.** My own check before the first commit found 2 issues, both fixed: a part of 500
+long rows could go over the 1 MB request limit (parts are now also cut at about 800 KB), and
+any file type was read as CSV (now only `.xlsx` and CSV, with a message for old `.xls`).
 
-1. A part of 500 rows with long text (Hindi addresses, medical notes) could go over the
-   1 MB request limit and fail. Parts are now cut at about 800 KB as well.
-2. Any file type was accepted and read as CSV, giving nonsense columns for `.xls` or `.ods`.
-   Only `.xlsx` and CSV are read now, with a message for old `.xls` files.
+The ponytail review of the branch then found 6, all fixed with tests:
 
-**Checks:** typecheck, lint and unit tests 19/19 tasks (shared 23, web 6, including the new
-`.xlsx` reader test); API e2e 87/87 (new: skipping existing members, memberships brought
+1. A plan name with no matching FitFlow plan silently became "don't bring the membership".
+   A gym that hadn't created its plans yet could import everyone without memberships, and a
+   second import skips them as existing members. Every plan name now needs a choice first.
+2. "Membership No." was guessed as the plan column ("Cancellation Date" as mobile, "Mailing
+   Address" as email). Identifier headings are now left out; mobile and email match tighter.
+3. Picking the same, fixed file again did nothing (browsers fire no change event). The file
+   picker is now cleared after reading.
+4. `.xlsx` files from .NET's Open XML SDK (`<x:row>` tags) read as empty. Tag prefixes are
+   now dropped.
+5. The row checks that decide membership dates had no test. They moved to
+   `apps/web/src/lib/member-import.ts` with tests (one date + plan length, blank rows,
+   repeated mobiles, request splitting by rows and size).
+6. Two-digit birth years before 1950 became 20xx. Now only up to 10 years ahead are 20xx.
+
+**Checks:** typecheck, lint and unit tests 19/19 tasks (shared 23, web 9: the `.xlsx` reader
+including a prefixed file, and the row checks); API e2e 87/87 (new: skipping existing members, memberships brought
 over and checked in, other gym's or PT plans refused, dates in the wrong order refused). A
 real `.xlsx` made with Excel 16 (title line, dates as Excel dates, Hindi name, `&` and
 quotes, a blank row, a second sheet) went through the reader, the column guesses and the

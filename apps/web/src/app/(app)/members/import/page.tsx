@@ -5,11 +5,7 @@ import Link from 'next/link';
 import { useMemo, useState, type ChangeEvent } from 'react';
 import {
   IMPORT_FIELDS,
-  addDays,
   guessColumns,
-  importRowsFromSheet,
-  isoDateSchema,
-  memberImportRowSchema,
   parseCsv,
   toCsv,
   type ImportField,
@@ -18,47 +14,21 @@ import {
 } from '@fitflow/shared';
 import { Button, Card, CardContent, CardHeader, CardTitle, Select } from '@fitflow/ui';
 import { ApiError, api, apiJson } from '@/lib/api-client';
+import {
+  fieldLabel,
+  parts,
+  planChoiceFor,
+  planKey,
+  prepare,
+  type Ready,
+  type Sheet,
+} from '@/lib/member-import';
 import { readXlsx } from '@/lib/xlsx';
 
-interface Sheet {
-  name: string;
-  header: string[];
-  data: string[][];
-  /** Spreadsheet row number of data[0]. */
-  firstRow: number;
-}
-interface Ready {
-  fileRow: number;
-  body: Record<string, unknown>;
-}
-interface Problem {
-  fileRow: number;
-  cells: string[];
-  problem: string;
-}
 interface Outcome {
   created: number;
   skipped: number;
   error: string[] | null;
-}
-
-/**
- * Splits the rows into requests: at most 500 rows (the API limit; each request is all or
- * nothing) and about 800 KB, under the 1 MB body limit even when every text field is long.
- */
-function parts(rows: Ready[]): Ready[][] {
-  const out: Ready[][] = [[]];
-  let bytes = 0;
-  for (const row of rows) {
-    const size = new Blob([JSON.stringify(row.body)]).size + 1;
-    if (out.at(-1)!.length === 500 || bytes + size > 800_000) {
-      out.push([]);
-      bytes = 0;
-    }
-    out.at(-1)!.push(row);
-    bytes += size;
-  }
-  return out;
 }
 
 async function readSheet(file: File): Promise<Sheet> {
@@ -72,60 +42,6 @@ async function readSheet(file: File): Promise<Sheet> {
   const at = table.findIndex((r) => r.filter((c) => c.trim()).length >= 2);
   if (at < 0) throw new Error('The file has no columns');
   return { name: file.name, header: table[at]!, data: table.slice(at + 1), firstRow: at + 2 };
-}
-
-/** ["membership", "startDate"] -> "Membership start date". */
-function fieldLabel(path: readonly PropertyKey[]): string {
-  const key = String(path[0] === 'membership' ? path[1] : path[0]);
-  return IMPORT_FIELDS[(key === 'planId' ? 'planName' : key) as ImportField] ?? key;
-}
-
-const planKey = (name: string) => name.trim().toLowerCase();
-
-/** The chosen FitFlow plan for a plan name in the file ('' = don't bring it); same name by default. */
-const planIdFor = (name: string, choice: Record<string, string>, plans: PlanDto[]) =>
-  choice[planKey(name)] ?? plans.find((p) => planKey(p.name) === planKey(name))?.id ?? '';
-const text = (v: string | string[] | undefined) => (typeof v === 'string' ? v : '');
-
-/** Checks every row with the import schema, so only good rows are sent. */
-function prepare(
-  sheet: Sheet,
-  columns: (ImportField | null)[],
-  planOf: (name: string) => PlanDto | undefined,
-) {
-  const ready: Ready[] = [];
-  const problems: Problem[] = [];
-  const rowOfPhone = new Map<string, number>();
-  const isDate = (d: string) => isoDateSchema.safeParse(d).success;
-  importRowsFromSheet(sheet.data, columns).forEach((row, i) => {
-    const cells = sheet.data[i]!;
-    if (!cells.some((c) => c.trim())) return;
-    const fileRow = sheet.firstRow + i;
-    const fail = (problem: string) => problems.push({ fileRow, cells, problem });
-    const { planName, startDate, endDate, ...member } = row;
-    const plan = text(planName) ? planOf(text(planName)) : undefined;
-    let membership: object | undefined;
-    if (plan) {
-      const [start, end] = [text(startDate), text(endDate)];
-      if (!start && !end) return fail('The membership has no start or end date');
-      // One date is enough: the plan's length gives the other.
-      membership = {
-        planId: plan.id,
-        startDate: start || (isDate(end) ? addDays(end, 1 - plan.durationDays) : end),
-        endDate: end || (isDate(start) ? addDays(start, plan.durationDays - 1) : start),
-      };
-    }
-    const body = { ...member, membership };
-    const parsed = memberImportRowSchema.safeParse(body);
-    if (!parsed.success) {
-      return fail(parsed.error.issues.map((x) => `${fieldLabel(x.path)}: ${x.message}`).join('; '));
-    }
-    const first = rowOfPhone.get(parsed.data.phone);
-    if (first) return fail(`Same mobile as row ${first}`);
-    rowOfPhone.set(parsed.data.phone, fileRow);
-    ready.push({ fileRow, body });
-  });
-  return { ready, problems };
 }
 
 export default function ImportMembersPage() {
@@ -146,6 +62,7 @@ export default function ImportMembersPage() {
 
   const choose = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // so picking the same (fixed) file again reads it again
     setSheet(undefined);
     setOutcome(undefined);
     setReadError(null);
@@ -182,11 +99,14 @@ export default function ImportMembersPage() {
     : !columns.includes('fullName') && !columns.includes('firstName')
       ? 'names'
       : null;
+  // Every plan name needs a choice: a silent "don't bring" would import members without
+  // their memberships, and a second import skips them as existing members.
+  const undecided = planNames.filter((p) => !planChoiceFor(p.name, planChoice, plans));
   const prepared = useMemo(
     () =>
       sheet && !missing
         ? prepare(sheet, columns, (name) =>
-            plans.find((p) => p.id === planIdFor(name, planChoice, plans)),
+            plans.find((p) => p.id === planChoiceFor(name, planChoice, plans)),
           )
         : undefined,
     [sheet, columns, missing, plans, planChoice],
@@ -361,12 +281,15 @@ export default function ImportMembersPage() {
                       <td className="py-1.5">
                         <Select
                           aria-label={`FitFlow plan for "${name}"`}
-                          value={planIdFor(name, planChoice, plans)}
+                          value={planChoiceFor(name, planChoice, plans) ?? ''}
                           onChange={(e) =>
                             setPlanChoice((c) => ({ ...c, [planKey(name)]: e.target.value }))
                           }
                         >
-                          <option value="">Don&apos;t bring the membership</option>
+                          <option value="" disabled>
+                            Choose…
+                          </option>
+                          <option value="none">Don&apos;t bring the membership</option>
                           {plans.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name} ({p.durationDays} days){p.isActive ? '' : ' · inactive'}
@@ -433,10 +356,21 @@ export default function ImportMembersPage() {
                 )}
                 <p className="text-xs text-fg-muted">
                   Members already in FitFlow (same mobile) are skipped, so importing a file again
-                  never adds anyone twice.
+                  never adds anyone twice. It doesn&apos;t add memberships to them later, so match
+                  every plan before importing.
                 </p>
+                {undecided.length > 0 && (
+                  <p className="text-sm text-warning">
+                    Choose a FitFlow plan, or &quot;Don&apos;t bring the membership&quot;, for:{' '}
+                    {undecided
+                      .slice(0, 5)
+                      .map((p) => p.name)
+                      .join(', ')}
+                    {undecided.length > 5 && ` and ${undecided.length - 5} more`}.
+                  </p>
+                )}
                 <div>
-                  <Button disabled={!total || busy} onClick={run}>
+                  <Button disabled={!total || busy || undecided.length > 0} onClick={run}>
                     {busy ? `Importing ${sent} of ${total}…` : `Import ${total} members`}
                   </Button>
                 </div>

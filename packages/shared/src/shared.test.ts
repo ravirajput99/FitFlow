@@ -266,12 +266,26 @@ test('member sheets from other gym software map to import rows the schema accept
     'email',
     null,
   ]);
+  // Identifiers and look-alike words are not taken for plans, mobiles or emails.
+  assert.deepEqual(
+    guessColumns([
+      'Membership No.',
+      'Cancellation Date',
+      'Mailing Address',
+      'Member Email',
+      'Package',
+      'Cell No',
+    ]),
+    [null, null, 'address', 'email', 'planName', 'phone'],
+  );
 });
 
 test('sheet dates in the formats gym software and Excel export', () => {
   for (const [input, expected] of [
     ['25/12/2024', '2024-12-25'],
     ['5-3-90', '1990-03-05'],
+    ['12/03/60', '1960-03-12'], // a birth year, not 2060
+    ['31/12/30', '2030-12-31'], // a membership end a few years ahead
     ['25.12.2024 10:30 AM', '2024-12-25'],
     ['25-Dec-2024', '2024-12-25'],
     ['25 December 24', '2024-12-25'],

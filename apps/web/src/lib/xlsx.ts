@@ -8,9 +8,10 @@
 export async function readXlsx(file: Blob): Promise<string[][]> {
   const zip = new Uint8Array(await file.arrayBuffer());
   const entries = zipEntries(zip);
-  const read = (name: string) => {
+  const read = async (name: string) => {
     const entry = entries.get(name);
-    return entry ? unzip(zip, entry) : Promise.resolve(null);
+    // Some writers (.NET's Open XML SDK) prefix every tag, <x:row>: drop the prefixes.
+    return entry ? (await unzip(zip, entry)).replace(/<(\/?)[A-Za-z][\w.-]*:/g, '<$1') : null;
   };
   const workbook = await read('xl/workbook.xml');
   if (!workbook) throw new Error('This is not an Excel (.xlsx) file');

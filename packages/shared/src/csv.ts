@@ -81,8 +81,10 @@ const COLUMN_GUESSES: [RegExp, ImportField | null][] = [
   ],
   [/emergency.*(name|person)/, 'emergencyContactName'],
   [/emergency/, 'emergencyContactPhone'],
-  [/mobile|phone|contact|whatsapp|cell/, 'phone'],
-  [/mail/, 'email'],
+  [/mobile|phone|contact|whatsapp|cell(no|number)?$/, 'phone'],
+  [/mail(id|address)?$/, 'email'],
+  // "Membership No.", "Member ID", "Plan Code": identifiers, not plan names.
+  [/(no|number|id|code)$/, null],
   [/gender|sex/, 'gender'],
   [/dob|birth/, 'dateOfBirth'],
   [/address/, 'address'],
@@ -120,7 +122,10 @@ const GENDERS: Record<string, string> = {
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 function isoParts(year: string, month: number | string, day: string): string {
-  const y = year.length === 2 ? Number(year) + (Number(year) < 50 ? 2000 : 1900) : Number(year);
+  // Two-digit years: up to 10 years ahead are 20xx (membership ends), the rest 19xx (births).
+  const nextDecade = (new Date().getFullYear() % 100) + 10;
+  const yy = Number(year);
+  const y = year.length === 2 ? yy + (yy <= nextDecade ? 2000 : 1900) : yy;
   return `${y}-${String(month).padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 

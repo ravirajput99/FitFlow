@@ -72,6 +72,19 @@ test('reads the first sheet of an .xlsx, like a CSV', async () => {
   ]);
 });
 
+test('reads files whose tags carry a namespace prefix (.NET Open XML SDK)', async () => {
+  const file = await zip({
+    'xl/workbook.xml':
+      '<x:workbook xmlns:x="m" xmlns:r="r"><x:sheets><x:sheet name="S" sheetId="1" r:id="R1"/></x:sheets></x:workbook>',
+    'xl/_rels/workbook.xml.rels':
+      '<Relationships><Relationship Id="R1" Target="/xl/worksheets/s.xml"/></Relationships>',
+    'xl/sharedStrings.xml': '<x:sst><x:si><x:t>Mobile</x:t></x:si></x:sst>',
+    'xl/worksheets/s.xml':
+      '<x:worksheet><x:sheetData><x:row r="1"><x:c r="A1" t="s"><x:v>0</x:v></x:c><x:c r="B1" t="inlineStr"><x:is><x:t>Name</x:t></x:is></x:c></x:row></x:sheetData></x:worksheet>',
+  });
+  assert.deepEqual(await readXlsx(file), [['Mobile', 'Name']]);
+});
+
 test('refuses a file that is not an .xlsx', async () => {
   await assert.rejects(readXlsx(new Blob(['Name,Mobile\nA,1'])), /not an Excel/);
 });
